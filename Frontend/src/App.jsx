@@ -154,16 +154,27 @@ function App() {
     if (isAuthenticated) setDays(getWeekDates(weekStart));
   }, [weekStart, isAuthenticated]);
 
-  const sortTasksList = (list) => {
-    if (!list) return [];
-    const timed = list.filter(t => t.time);
-    const untimed = list.filter(t => !t.time);
+  const isCalendarDay = (dayKey) => Boolean(dayKey && dayKey !== "Backlog" && dayKey !== "Trash");
+
+  const sortGroupByTime = (items) => {
+    const timed = items.filter(t => t.time);
+    const untimed = items.filter(t => !t.time);
     timed.sort((a, b) => {
       const [hA, mA] = a.time.split(':').map(Number);
       const [hB, mB] = b.time.split(':').map(Number);
       return (hA * 60 + mA) - (hB * 60 + mB);
     });
     return [...timed, ...untimed];
+  };
+
+  const sortTasksList = (list, dayKey = null) => {
+    if (!list) return [];
+    if (isCalendarDay(dayKey)) {
+      const pending = list.filter(t => !t.done);
+      const completed = list.filter(t => t.done);
+      return [...sortGroupByTime(pending), ...sortGroupByTime(completed)];
+    }
+    return sortGroupByTime(list);
   };
 
   const fetchTasks = async () => {
@@ -175,7 +186,7 @@ function App() {
         ...t,
         id: String(t.id || `task-${day}-${i}-${Date.now()}`)
       }));
-      normalized[day] = sortTasksList(dayTasks);
+      normalized[day] = sortTasksList(dayTasks, day);
     });
     setTasks(normalized);
   };
@@ -209,7 +220,7 @@ function App() {
           if (!newTasks[payload.day]) newTasks[payload.day] = [];
           if (!newTasks[payload.day].find(t => String(t.id) === String(payload.id))) {
             newTasks[payload.day].push(payload);
-            newTasks[payload.day] = sortTasksList(newTasks[payload.day]);
+            newTasks[payload.day] = sortTasksList(newTasks[payload.day], payload.day);
           }
           return newTasks;
         });
@@ -232,14 +243,14 @@ function App() {
             newTasks[payload.day] = [...newTasks[payload.day]];
             // Merge instead of replace to preserve local fields the server may not echo back
             newTasks[payload.day][oldIdx] = { ...newTasks[payload.day][oldIdx], ...payload };
-            newTasks[payload.day] = sortTasksList(newTasks[payload.day]);
+            newTasks[payload.day] = sortTasksList(newTasks[payload.day], payload.day);
           } else {
             if (oldDay) {
               newTasks[oldDay] = newTasks[oldDay].filter(t => String(t.id) !== String(payload.id));
             }
             if (!newTasks[payload.day]) newTasks[payload.day] = [];
             newTasks[payload.day].push(payload);
-            newTasks[payload.day] = sortTasksList(newTasks[payload.day]);
+            newTasks[payload.day] = sortTasksList(newTasks[payload.day], payload.day);
           }
           return newTasks;
         });
@@ -305,9 +316,13 @@ function App() {
     const idx = newTasks[day].findIndex(t => (t.id ? t.id === taskId : (t.text === taskText || t.task === taskText)));
     if (idx === -1) return;
     newTasks[day] = [...newTasks[day]];
-    newTasks[day][idx] = { ...newTasks[day][idx], done: !newTasks[day][idx].done };
+    const updatedTask = { ...newTasks[day][idx], done: !newTasks[day][idx].done };
+    newTasks[day][idx] = updatedTask;
+    if (isCalendarDay(day)) {
+      newTasks[day] = sortTasksList(newTasks[day], day);
+    }
     setTasks(newTasks);
-    apiPatchTask(newTasks[day][idx].id, { done: newTasks[day][idx].done });
+    apiPatchTask(updatedTask.id, { done: updatedTask.done });
   };
 
   const deleteTask = async (day, taskId, taskText) => {
@@ -335,7 +350,7 @@ function App() {
     newTasks[day] = [...newTasks[day]];
     const updatedTask = { ...newTasks[day][idx], text: newText, task: newText };
     newTasks[day][idx] = updatedTask;
-    newTasks[day] = sortTasksList(newTasks[day]);
+    newTasks[day] = sortTasksList(newTasks[day], day);
     setTasks(newTasks);
     apiPatchTask(updatedTask.id, { text: newText });
   };
@@ -349,7 +364,7 @@ function App() {
     newTasks[day][idx] = { ...newTasks[day][idx], ...changes };
     
     // Sort only if time was potentially added/changed
-    newTasks[day] = sortTasksList(newTasks[day]);
+    newTasks[day] = sortTasksList(newTasks[day], day);
     
     setTasks(newTasks);
     // Note: since we sorted, we need to find the task by id again if we want to use the patched object,
@@ -386,6 +401,7 @@ function App() {
     const taskToMove = { ...newTasks["Backlog"].splice(idx, 1)[0], done: false };
     if (!newTasks[targetDay]) newTasks[targetDay] = [];
     newTasks[targetDay].push(taskToMove);
+    newTasks[targetDay] = sortTasksList(newTasks[targetDay], targetDay);
     setTasks(newTasks);
     await apiPatchTask(taskToMove.id, { day: targetDay, done: false });
     setMovingTaskId(null);
@@ -661,6 +677,9 @@ function App() {
       if (overIndex === -1) destList.push(newTaskObj);
       else destList.splice(overIndex, 0, newTaskObj);
       updatedTasks[overContainer] = destList;
+    }
+    if (isCalendarDay(overContainer)) {
+      updatedTasks[overContainer] = sortTasksList(updatedTasks[overContainer], overContainer);
     }
     setTasks(updatedTasks);
     
