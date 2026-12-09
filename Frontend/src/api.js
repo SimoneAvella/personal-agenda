@@ -69,154 +69,42 @@ export function logout() {
 }
 
 export async function getTasks() {
-  const res = await api.get(`/tasks?t=${Date.now()}`, { timeout: 15000 });
+  const res = await api.get(`/tasks?t=${Date.now()}`);
   return res.data;
 }
 
-const RETRY_DELAYS_MS = [1000, 2000, 3000, 5000, 8000];
-const taskWriteChains = new Map();
-const saveListeners = new Set();
-let pendingWriteCount = 0;
-let writeGeneration = 0;
-let lastSaveError = null;
-
-function notifySaveListeners() {
-  const snapshot = {
-    pendingCount: pendingWriteCount,
-    lastError: lastSaveError,
-  };
-  saveListeners.forEach((listener) => listener(snapshot));
-}
-
-export function subscribeSaveStatus(listener) {
-  saveListeners.add(listener);
-  listener({ pendingCount: pendingWriteCount, lastError: lastSaveError });
-  return () => saveListeners.delete(listener);
-}
-
-export function clearSaveError() {
-  lastSaveError = null;
-  notifySaveListeners();
-}
-
-export function hasPendingWrites() {
-  return pendingWriteCount > 0;
-}
-
-export function getWriteGeneration() {
-  return writeGeneration;
-}
-
-export async function waitForPendingWrites() {
-  while (taskWriteChains.size > 0) {
-    await Promise.allSettled(Array.from(taskWriteChains.values()));
-  }
-}
-
-function isRetryableError(err) {
-  const status = err?.response?.status;
-  // Retry network errors, timeouts, and 5xx (e.g. Render waking up)
-  return !status || status >= 500 || status === 408 || status === 429;
-}
-
-async function withRetry(fn) {
-  let lastErr;
-  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-    try {
-      return await fn();
-    } catch (err) {
-      lastErr = err;
-      if (attempt === RETRY_DELAYS_MS.length || !isRetryableError(err)) {
-        throw err;
-      }
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
-    }
-  }
-  throw lastErr;
-}
-
-function runTrackedWrite(fn) {
-  pendingWriteCount += 1;
-  writeGeneration += 1;
-  lastSaveError = null;
-  notifySaveListeners();
-
-  return withRetry(fn)
-    .catch((err) => {
-      const status = err?.response?.status;
-      lastSaveError =
-        status === 401
-          ? "Sessione scaduta: aggiorna la pagina per accedere di nuovo."
-          : "Salvataggio non riuscito: controlla la connessione.";
-      throw err;
-    })
-    .finally(() => {
-      pendingWriteCount = Math.max(0, pendingWriteCount - 1);
-      notifySaveListeners();
-    });
-}
-
-function enqueueTaskWrite(taskId, fn) {
-  const key = String(taskId);
-  const previous = taskWriteChains.get(key) || Promise.resolve();
-  const next = previous
-    .catch(() => {})
-    .then(() => runTrackedWrite(fn));
-
-  const tail = next.finally(() => {
-    if (taskWriteChains.get(key) === tail) {
-      taskWriteChains.delete(key);
-    }
-  });
-  taskWriteChains.set(key, tail);
-  return next;
-}
-
 export async function updateTasks(tasks) {
-  return runTrackedWrite(async () => {
-    const res = await api.post(`/tasks`, tasks, { timeout: 15000 });
-    return res.data;
-  });
+  const res = await api.post(`/tasks`, tasks);
+  return res.data;
 }
 
 export async function moveTaskAPI(from_date, to_date, task_id) {
-  return enqueueTaskWrite(task_id, async () => {
-    const res = await api.post(
-      `/move_task`,
-      { from_date, to_date, task_id },
-      { timeout: 15000 }
-    );
-    return res.data;
+  const res = await api.post(`/move_task`, {
+    from_date,
+    to_date,
+    task_id
   });
+  return res.data;
 }
 
 export async function addTask(task) {
-  return enqueueTaskWrite(task.id, async () => {
-    const res = await api.post(`/task`, task, { timeout: 15000 });
-    return res.data;
-  });
+  const res = await api.post(`/task`, task);
+  return res.data;
 }
 
 export async function patchTask(id, changes) {
-  return enqueueTaskWrite(id, async () => {
-    const res = await api.patch(`/task/${encodeURIComponent(id)}`, changes, { timeout: 15000 });
-    return res.data;
-  });
+  const res = await api.patch(`/task/${encodeURIComponent(id)}`, changes);
+  return res.data;
 }
 
 export async function deleteTask(id) {
-  return enqueueTaskWrite(id, async () => {
-    const res = await api.delete(`/task/${encodeURIComponent(id)}`, { timeout: 15000 });
-    return res.data;
-  });
+  const res = await api.delete(`/task/${encodeURIComponent(id)}`);
+  return res.data;
 }
 
 export async function updateOrder(orderMap) {
-  return runTrackedWrite(async () => {
-    await waitForPendingWrites();
-    const res = await api.post(`/update-order`, orderMap, { timeout: 15000 });
-    return res.data;
-  });
+  const res = await api.post(`/update-order`, orderMap);
+  return res.data;
 }
 
 export function initSocket(onTaskCreated, onTaskUpdated, onTaskDeleted) {
