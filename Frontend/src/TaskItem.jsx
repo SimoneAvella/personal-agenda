@@ -33,12 +33,20 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
   const inputRef = useRef(null);
   const isMobile = ('ontouchstart' in window) || window.innerWidth <= 768;
   const lastTapRef = useRef(0);
+  const handleSaveRef = useRef(null);
+
+  const startEditing = () => {
+    if (task.done) return;
+    setEditText(displayText);
+    setEditTime(task.time || "");
+    setIsEditing(true);
+  };
 
   const handleTouchEnd = () => {
     const now = Date.now();
     const DOUBLE_TAP_DELAY = 300;
     if (now - lastTapRef.current < DOUBLE_TAP_DELAY) {
-      if (!task.done) setIsEditing(true);
+      startEditing();
     }
     lastTapRef.current = now;
   };
@@ -88,14 +96,22 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
 
     // Manda tutto in un unico PATCH per evitare race condition
     if (textChanged || timeChanged) {
-      const changes = { text: finalText };
+      const changes = {};
+      if (textChanged) changes.text = finalText;
       if (timeChanged) changes.time = newTime;
-      if (updateTask) updateTask(changes);
-      if (textChanged) editTaskText(finalText);
+      if (updateTask) {
+        updateTask(changes);
+      } else if (textChanged) {
+        editTaskText(finalText);
+      }
     } else {
       setEditText(displayText);
     }
   };
+
+  useEffect(() => {
+    handleSaveRef.current = handleSave;
+  });
 
   const wrapperRef = useRef(null);
 
@@ -103,16 +119,23 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
     if (!isEditing) return;
     const handleClickOutside = (e) => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
-        handleSave();
+        handleSaveRef.current?.();
+      }
+    };
+    const handleVisibilityHidden = () => {
+      if (document.visibilityState === "hidden") {
+        handleSaveRef.current?.();
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("touchstart", handleClickOutside);
+    document.addEventListener("visibilitychange", handleVisibilityHidden);
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("touchstart", handleClickOutside);
+      document.removeEventListener("visibilitychange", handleVisibilityHidden);
     };
-  }, [isEditing, editText, editTime]);
+  }, [isEditing]);
 
   // Funzione per il rendering del reminder
   // Usiamo la select nativa su TUTTI i dispositivi: su mobile il sistema apre il picker nativo
@@ -143,7 +166,7 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
       {...attributes} 
       {...(isEditing ? {} : listeners)}
       className={`task-item ${task.done ? "task-done" : ""}`}
-      onDoubleClick={() => { if (!task.done) setIsEditing(true); }}
+      onDoubleClick={startEditing}
       onTouchEnd={handleTouchEnd}
     >
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "3px", flexShrink: 0, minWidth: "12px", alignSelf: "center" }}>
