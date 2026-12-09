@@ -7,7 +7,7 @@ const ENABLE_WEEK_EDGE_DRAG = true; // set to false to disable
 import { createPortal } from "react-dom";
 import { getWeekDates, getTodayString } from "./utils/dates";
 import TaskItem from "./TaskItem";
-import { getTasks, moveTaskAPI, checkAuth, logout, API_BASE_URL, initSocket, addTask as apiAddTask, patchTask as apiPatchTask, deleteTask as apiDeleteTask, updateOrder as apiUpdateOrder } from "./api";
+import { getTasks, moveTaskAPI, checkAuth, logout, API_BASE_URL, initSocket, addTask as apiAddTask, patchTask as apiPatchTask, deleteTask as apiDeleteTask, updateOrder as apiUpdateOrder, subscribeSaveStatus, clearSaveError, hasPendingWrites, waitForPendingWrites, getWriteGeneration } from "./api";
 import { snapCenterToCursor } from "@dnd-kit/modifiers";
 import {
   DndContext,
@@ -80,6 +80,7 @@ function App() {
 
   const [detectedTime, setDetectedTime] = useState(null);
   const [pushStatus, setPushStatus] = useState('pending');
+  const [saveStatus, setSaveStatus] = useState({ pendingCount: 0, lastError: null });
 
   const subscribeToPush = async () => {
     try {
@@ -115,6 +116,8 @@ function App() {
   
   const activeEdgeRef = useRef(null);
   const activeTaskRef = useRef(null);
+  const fetchInFlightRef = useRef(false);
+  const draftFlushRef = useRef(null);
   const weekTimerRef = useRef(null);
   const weekChangeCountRef = useRef(0);
   const touchStartX = useRef(null);
@@ -179,9 +182,17 @@ function App() {
   };
 
   const fetchTasks = async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || fetchInFlightRef.current) return;
+    fetchInFlightRef.current = true;
     try {
+      if (hasPendingWrites()) {
+        await waitForPendingWrites();
+      }
+      const genBefore = getWriteGeneration();
       const data = await getTasks();
+      if (hasPendingWrites() || getWriteGeneration() !== genBefore) {
+        return;
+      }
       const normalized = {};
       Object.keys(data).forEach(day => {
         const dayTasks = data[day].map((t, i) => ({
@@ -193,8 +204,12 @@ function App() {
       setTasks(normalized);
     } catch (e) {
       console.error("❌ Errore fetchTasks:", e);
+    } finally {
+      fetchInFlightRef.current = false;
     }
   };
+
+  useEffect(() => subscribeSaveStatus(setSaveStatus), []);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -202,7 +217,9 @@ function App() {
     fetchTasks();
 
     const handleFocusOrVisibility = () => {
-      if (document.visibilityState === 'visible' && !activeTaskRef.current) {
+      if (document.visibilityState === 'hidden') {
+        draftFlushRef.current?.();
+      } else if (document.visibilityState === 'visible' && !activeTaskRef.current) {
         fetchTasks();
       }
     };
@@ -317,6 +334,17 @@ function App() {
   };
 
   useEffect(() => {
+    draftFlushRef.current = () => {
+      if (addingToDay && inlineDayTask.trim() !== "") {
+        handleAddTaskToDay(addingToDay);
+      }
+      if (showInput && newTask.trim() !== "") {
+        handleAddTask();
+      }
+    };
+  });
+
+  useEffect(() => {
     const handleWindowBlur = () => {
       if (activeTaskRef.current) {
         resetDragState(false);
@@ -347,29 +375,42 @@ function App() {
   };
 
   const toggleTaskDone = (day, taskId, taskText) => {
-    const newTasks = { ...tasks };
-    if (!newTasks[day]) return;
-    const idx = newTasks[day].findIndex(t => (t.id ? t.id === taskId : (t.text === taskText || t.task === taskText)));
-    if (idx === -1) return;
-    newTasks[day] = [...newTasks[day]];
-    const updatedTask = { ...newTasks[day][idx], done: !newTasks[day][idx].done };
-    newTasks[day][idx] = updatedTask;
-    if (isCalendarDay(day)) {
-      newTasks[day] = sortTasksList(newTasks[day], day);
+    let targetTask = null;
+    setTasks(prev => {
+      if (!prev[day]) return prev;
+      const idx = prev[day].findIndex(t => (t.id ? t.id === taskId : (t.text === taskText || t.task === taskText)));
+      if (idx === -1) return prev;
+      const updatedList = [...prev[day]];
+      const updatedTask = { ...updatedList[idx], done: !updatedList[idx].done };
+      targetTask = updatedTask;
+      updatedList[idx] = updatedTask;
+      return {
+        ...prev,
+        [day]: isCalendarDay(day) ? sortTasksList(updatedList, day) : updatedList,
+      };
+    });
+    if (targetTask) {
+      apiPatchTask(targetTask.id, { done: targetTask.done }).catch(e =>
+        console.error("❌ PATCH toggleTaskDone failed:", e)
+      );
     }
-    setTasks(newTasks);
-    apiPatchTask(updatedTask.id, { done: updatedTask.done });
   };
 
   const deleteTask = async (day, taskId, taskText) => {
-    const newTasks = { ...tasks };
-    if (!newTasks[day]) return;
-    const idx = newTasks[day].findIndex(t => (t.id ? t.id === taskId : (t.text === taskText || t.task === taskText)));
-    if (idx === -1) return;
-    if (!newTasks["Trash"]) newTasks["Trash"] = [];
-    const deletedTask = newTasks[day].splice(idx, 1)[0];
-    newTasks["Trash"] = [...newTasks["Trash"], deletedTask];
-    setTasks(newTasks);
+    let deletedTask = null;
+    setTasks(prev => {
+      if (!prev[day]) return prev;
+      const idx = prev[day].findIndex(t => (t.id ? t.id === taskId : (t.text === taskText || t.task === taskText)));
+      if (idx === -1) return prev;
+      const sourceList = [...prev[day]];
+      deletedTask = sourceList.splice(idx, 1)[0];
+      return {
+        ...prev,
+        [day]: sourceList,
+        Trash: [...(prev["Trash"] || []), deletedTask],
+      };
+    });
+    if (!deletedTask) return;
     try {
       await apiPatchTask(deletedTask.id, { day: "Trash", done: false });
     } catch (e) {
@@ -379,115 +420,152 @@ function App() {
   };
 
   const editTaskText = (day, taskId, oldText, newText) => {
-    const newTasks = { ...tasks };
-    if (!newTasks[day]) return;
-    const idx = newTasks[day].findIndex(t => (t.id ? t.id === taskId : (t.text === oldText || t.task === oldText)));
-    if (idx === -1) return;
-    newTasks[day] = [...newTasks[day]];
-    const updatedTask = { ...newTasks[day][idx], text: newText, task: newText };
-    newTasks[day][idx] = updatedTask;
-    newTasks[day] = sortTasksList(newTasks[day], day);
-    setTasks(newTasks);
-    apiPatchTask(updatedTask.id, { text: newText });
+    let updatedTask = null;
+    setTasks(prev => {
+      if (!prev[day]) return prev;
+      const idx = prev[day].findIndex(t => (t.id ? t.id === taskId : (t.text === oldText || t.task === oldText)));
+      if (idx === -1) return prev;
+      const updatedList = [...prev[day]];
+      updatedTask = { ...updatedList[idx], text: newText, task: newText };
+      updatedList[idx] = updatedTask;
+      return {
+        ...prev,
+        [day]: sortTasksList(updatedList, day),
+      };
+    });
+    if (updatedTask) {
+      apiPatchTask(updatedTask.id, { text: newText }).catch(e =>
+        console.error("❌ PATCH editTaskText failed:", e)
+      );
+    }
   };
 
   const updateTaskPartial = (day, taskKey, changes) => {
-    const newTasks = { ...tasks };
-    if (!newTasks[day]) return;
-    const idx = newTasks[day].findIndex(t => (t.id || t.task) === taskKey);
-    if (idx === -1) return;
-    newTasks[day] = [...newTasks[day]];
-    newTasks[day][idx] = { ...newTasks[day][idx], ...changes };
-    
-    // Sort only if time was potentially added/changed
-    newTasks[day] = sortTasksList(newTasks[day], day);
-    
-    setTasks(newTasks);
-    // Note: since we sorted, we need to find the task by id again if we want to use the patched object,
-    // but we can just use the taskKey since we have it.
-    apiPatchTask(taskKey, changes);
+    let patchTargetId = taskKey;
+    setTasks(prev => {
+      if (!prev[day]) return prev;
+      const idx = prev[day].findIndex(t => (t.id || t.task) === taskKey);
+      if (idx === -1) return prev;
+      const updatedList = [...prev[day]];
+      const merged = {
+        ...updatedList[idx],
+        ...changes,
+        ...(changes.text !== undefined ? { task: changes.text } : {}),
+      };
+      patchTargetId = merged.id || taskKey;
+      updatedList[idx] = merged;
+      return {
+        ...prev,
+        [day]: sortTasksList(updatedList, day),
+      };
+    });
+    apiPatchTask(patchTargetId, changes).catch(e =>
+      console.error("❌ PATCH updateTaskPartial failed:", e)
+    );
   };
 
   const restoreTask = (taskId) => {
-    const newTasks = { ...tasks };
-    if (!newTasks["Trash"]) return;
-    const idx = newTasks["Trash"].findIndex(t => t.id === taskId);
-    if (idx === -1) return;
-    const restoredTask = { ...newTasks["Trash"].splice(idx, 1)[0], done: false };
-    if (!newTasks["Backlog"]) newTasks["Backlog"] = [];
-    newTasks["Backlog"].push(restoredTask);
-    setTasks(newTasks);
-    apiPatchTask(restoredTask.id, { day: "Backlog", done: false });
+    let restoredTask = null;
+    setTasks(prev => {
+      if (!prev["Trash"]) return prev;
+      const idx = prev["Trash"].findIndex(t => t.id === taskId);
+      if (idx === -1) return prev;
+      const trashList = [...prev["Trash"]];
+      restoredTask = { ...trashList.splice(idx, 1)[0], done: false };
+      return {
+        ...prev,
+        Trash: trashList,
+        Backlog: [...(prev["Backlog"] || []), restoredTask],
+      };
+    });
+    if (restoredTask) {
+      apiPatchTask(restoredTask.id, { day: "Backlog", done: false }).catch(e =>
+        console.error("❌ PATCH restoreTask failed:", e)
+      );
+    }
   };
 
   const emptyTrash = () => {
     const trashTasks = tasks["Trash"] || [];
-    trashTasks.forEach(t => apiDeleteTask(t.id));
-    const newTasks = { ...tasks };
-    newTasks["Trash"] = [];
-    setTasks(newTasks);
+    setTasks(prev => ({ ...prev, Trash: [] }));
     setShowEmptyTrashConfirm(false);
+    trashTasks.forEach(t => {
+      apiDeleteTask(t.id).catch(e => console.error("❌ DELETE emptyTrash failed:", e));
+    });
   };
 
   const moveTaskToDay = async (taskId, targetDay) => {
-    const newTasks = { ...tasks };
-    if (!newTasks["Backlog"]) return;
-    const idx = newTasks["Backlog"].findIndex(t => t.id === taskId);
-    if (idx === -1) return;
-    const taskToMove = { ...newTasks["Backlog"].splice(idx, 1)[0], done: false };
-    if (!newTasks[targetDay]) newTasks[targetDay] = [];
-    newTasks[targetDay].push(taskToMove);
-    newTasks[targetDay] = sortTasksList(newTasks[targetDay], targetDay);
-    setTasks(newTasks);
-    await apiPatchTask(taskToMove.id, { day: targetDay, done: false });
+    let taskToMove = null;
+    setTasks(prev => {
+      if (!prev["Backlog"]) return prev;
+      const idx = prev["Backlog"].findIndex(t => t.id === taskId);
+      if (idx === -1) return prev;
+      const backlogList = [...prev["Backlog"]];
+      taskToMove = { ...backlogList.splice(idx, 1)[0], done: false };
+      const destList = sortTasksList([...(prev[targetDay] || []), taskToMove], targetDay);
+      return {
+        ...prev,
+        Backlog: backlogList,
+        [targetDay]: destList,
+      };
+    });
     setMovingTaskId(null);
+    if (taskToMove) {
+      try {
+        await apiPatchTask(taskToMove.id, { day: targetDay, done: false });
+      } catch (e) {
+        console.error("❌ PATCH moveTaskToDay failed:", e);
+      }
+    }
   };
 
   const handleAddTask = () => {
-    if (newTask.trim() === "") {
-      setShowInput(false);
-      setNewTask("");
-      return;
-    }
-    const newId = Date.now().toString();
-    const timeToSet = parseTime(newTask);
-    let cleanedText = stripTime(newTask);
-    cleanedText = cleanedText.charAt(0).toUpperCase() + cleanedText.slice(1);
-    const newTaskObj = { id: newId, text: cleanedText, task: cleanedText, done: false, time: timeToSet, day: "Backlog" };
-      const updatedTasks = { ...tasks };
-      if (!updatedTasks["Backlog"]) updatedTasks["Backlog"] = [];
-      updatedTasks["Backlog"].unshift(newTaskObj);
-      setTasks(updatedTasks);
+    const raw = newTask;
     setNewTask("");
     setShowInput(false);
-    apiAddTask(newTaskObj);
+    if (raw.trim() === "") return;
+
+    const newId = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const timeToSet = parseTime(raw);
+    let cleanedText = stripTime(raw);
+    cleanedText = cleanedText.charAt(0).toUpperCase() + cleanedText.slice(1);
+    const newTaskObj = { id: newId, text: cleanedText, task: cleanedText, done: false, time: timeToSet, day: "Backlog" };
+
+    setTasks(prev => ({
+      ...prev,
+      Backlog: [newTaskObj, ...(prev["Backlog"] || [])],
+    }));
+
+    apiAddTask(newTaskObj).catch(e => console.error("❌ POST addTask failed:", e));
   };
 
   const handleAddTaskToDay = async (day) => {
-    if (inlineDayTask.trim() === "") {
-      setAddingToDay(null);
-      return;
-    }
-    const timeToSet = parseTime(inlineDayTask);
-    let cleanedText = stripTime(inlineDayTask);
+    const raw = inlineDayTask;
+    setAddingToDay(null);
+    setInlineDayTask("");
+    if (raw.trim() === "") return;
+
+    const timeToSet = parseTime(raw);
+    let cleanedText = stripTime(raw);
     cleanedText = cleanedText.charAt(0).toUpperCase() + cleanedText.slice(1);
     const newTaskObj = {
-      id: `task-${day.replace(/\//g, '-')}-${Date.now()}`,
+      id: `task-${day.replace(/\//g, '-')}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       text: cleanedText,
       done: false,
       time: timeToSet,
       day: day
     };
-    const newTasks = { ...tasks };
-    if (!newTasks[day]) newTasks[day] = [];
-    
-    // Inserisci sempre in cima
-    newTasks[day].unshift(newTaskObj);
-    
-    setTasks(newTasks);
-    setAddingToDay(null);
-    setInlineDayTask("");
-    await apiAddTask(newTaskObj);
+
+    setTasks(prev => ({
+      ...prev,
+      [day]: [newTaskObj, ...(prev[day] || [])],
+    }));
+
+    try {
+      await apiAddTask(newTaskObj);
+    } catch (e) {
+      console.error("❌ POST addTaskToDay failed:", e);
+    }
   };
 
   const prevWeek = () => {
@@ -652,7 +730,9 @@ function App() {
         }
         updatedTasks["Backlog"] = backlogList;
         setTasks(updatedTasks);
-        apiPatchTask(foundT.id, { day: "Backlog", done: false });
+        apiPatchTask(foundT.id, { day: "Backlog", done: false }).catch(e =>
+          console.error("❌ PATCH drag-to-backlog failed:", e)
+        );
       }
       finishDrag(false);
       return;
@@ -958,6 +1038,27 @@ function App() {
       </DndContext>
       {draggingEdge === 'left' && <div className="week-nav-toast active"><span>◀ Prec</span></div>}
       {draggingEdge === 'right' && <div className="week-nav-toast active"><span>Succ ▶</span></div>}
+      {(saveStatus.pendingCount > 0 || saveStatus.lastError) && (
+        <div className={`save-status-pill ${saveStatus.lastError ? 'error' : 'saving'}`}>
+          {saveStatus.lastError ? (
+            <>
+              <span>⚠️ {saveStatus.lastError}</span>
+              <button
+                type="button"
+                className="save-status-btn"
+                onClick={() => {
+                  clearSaveError();
+                  fetchTasks();
+                }}
+              >
+                Aggiorna
+              </button>
+            </>
+          ) : (
+            <span>Salvataggio...</span>
+          )}
+        </div>
+      )}
     </div>
   );
 }
