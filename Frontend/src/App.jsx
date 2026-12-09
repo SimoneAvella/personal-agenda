@@ -7,11 +7,11 @@ const ENABLE_WEEK_EDGE_DRAG = true; // set to false to disable
 import { createPortal } from "react-dom";
 import { getWeekDates, getTodayString } from "./utils/dates";
 import TaskItem from "./TaskItem";
-import { getTasks, moveTaskAPI, checkAuth, logout, API_BASE_URL, initSocket, addTask as apiAddTask, patchTask as apiPatchTask, deleteTask as apiDeleteTask } from "./api";
+import { getTasks, moveTaskAPI, checkAuth, logout, API_BASE_URL, initSocket, addTask as apiAddTask, patchTask as apiPatchTask, deleteTask as apiDeleteTask, updateOrder as apiUpdateOrder } from "./api";
 import { snapCenterToCursor } from "@dnd-kit/modifiers";
 import {
   DndContext,
-  PointerSensor,
+  MouseSensor,
   useSensor,
   useSensors,
   TouchSensor,
@@ -114,6 +114,7 @@ function App() {
   };
   
   const activeEdgeRef = useRef(null);
+  const activeTaskRef = useRef(null);
   const weekTimerRef = useRef(null);
   const weekChangeCountRef = useRef(0);
   const touchStartX = useRef(null);
@@ -121,8 +122,8 @@ function App() {
   const dragStartX = useRef(null);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 10 } })
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } })
   );
 
   useEffect(() => {
@@ -179,16 +180,20 @@ function App() {
 
   const fetchTasks = async () => {
     if (!isAuthenticated) return;
-    const data = await getTasks();
-    const normalized = {};
-    Object.keys(data).forEach(day => {
-      const dayTasks = data[day].map((t, i) => ({
-        ...t,
-        id: String(t.id || `task-${day}-${i}-${Date.now()}`)
-      }));
-      normalized[day] = sortTasksList(dayTasks, day);
-    });
-    setTasks(normalized);
+    try {
+      const data = await getTasks();
+      const normalized = {};
+      Object.keys(data).forEach(day => {
+        const dayTasks = data[day].map((t, i) => ({
+          ...t,
+          id: String(t.id || `task-${day}-${i}-${Date.now()}`)
+        }));
+        normalized[day] = sortTasksList(dayTasks, day);
+      });
+      setTasks(normalized);
+    } catch (e) {
+      console.error("❌ Errore fetchTasks:", e);
+    }
   };
 
   useEffect(() => {
@@ -197,7 +202,7 @@ function App() {
     fetchTasks();
 
     const handleFocusOrVisibility = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !activeTaskRef.current) {
         fetchTasks();
       }
     };
@@ -292,6 +297,37 @@ function App() {
     const interval = setInterval(checkReminders, 30000); 
     return () => clearInterval(interval);
   }, [isAuthenticated, tasks]);
+
+  const resetDragState = (shouldCloseArchive = false) => {
+    if (weekTimerRef.current) {
+      clearTimeout(weekTimerRef.current);
+      weekTimerRef.current = null;
+    }
+    activeEdgeRef.current = null;
+    weekChangeCountRef.current = 0;
+    dragStartX.current = null;
+    activeTaskRef.current = null;
+    setActiveTask(null);
+    setDraggingEdge(null);
+    setHasMoved(false);
+    setIsDraggingFromBacklog(false);
+    if (shouldCloseArchive) {
+      setShowArchiveModal(false);
+    }
+  };
+
+  useEffect(() => {
+    const handleWindowBlur = () => {
+      if (activeTaskRef.current) {
+        resetDragState(false);
+      }
+    };
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      window.removeEventListener('blur', handleWindowBlur);
+      if (weekTimerRef.current) clearTimeout(weekTimerRef.current);
+    };
+  }, []);
 
   if (isCheckingAuth) {
     return (
@@ -487,13 +523,19 @@ function App() {
       }
     });
     if (foundTask) {
-      setActiveTask({ ...foundTask, currentDay: foundDay });
+      const nextActiveTask = { ...foundTask, currentDay: foundDay };
+      activeTaskRef.current = nextActiveTask;
+      setActiveTask(nextActiveTask);
       setIsDraggingFromBacklog(foundDay === "Backlog");
       setHasMoved(false);
       setDraggingEdge(null);
       activeEdgeRef.current = null;
       if (weekTimerRef.current) clearTimeout(weekTimerRef.current);
     }
+  };
+
+  const handleDragCancel = () => {
+    resetDragState(false);
   };
 
   const handleDragMove = (event) => {
@@ -550,22 +592,10 @@ function App() {
   };
 
   const handleDragEnd = async (event) => {
-    if (weekTimerRef.current) clearTimeout(weekTimerRef.current);
-    activeEdgeRef.current = null;
-    weekChangeCountRef.current = 0;
-    dragStartX.current = null;
     const { active, over } = event;
     const activeId = active.id;
     const finishDrag = (shouldCloseMenu = true) => {
-      setActiveTask(null);
-      setDraggingEdge(null);
-      activeEdgeRef.current = null;
-      if (shouldCloseMenu && showArchiveModal) {
-        setShowArchiveModal(false);
-        setIsDraggingFromBacklog(false);
-      } else {
-        setIsDraggingFromBacklog(false);
-      }
+      resetDragState(shouldCloseMenu && showArchiveModal);
     };
     if (!over) {
       finishDrag(false); 
@@ -683,20 +713,21 @@ function App() {
     }
     setTasks(updatedTasks);
     
-    // Salva l'ordine aggiornato nel DB
+    // Salva l'ordine aggiornato nel DB in una singola richiesta
     const tasksToUpdate = updatedTasks[overContainer] || [];
-    
-    // Aggiorna l'ordine per tutti i task nella colonna di destinazione
-    tasksToUpdate.forEach((task, index) => {
-      apiPatchTask(task.id, { order: index });
-    });
-    
-    // Se ha cambiato colonna/giorno, aggiorna anche quello
-    if (activeContainer !== overContainer) {
-      apiPatchTask(foundTaskObj.id, { day: overContainer });
-    }
-    
+    const orderedIds = tasksToUpdate.map(task => String(task.id));
     finishDrag(overContainer !== "Backlog");
+
+    try {
+      if (activeContainer !== overContainer) {
+        await apiPatchTask(foundTaskObj.id, { day: overContainer });
+      }
+      if (orderedIds.length > 0) {
+        await apiUpdateOrder({ [overContainer]: orderedIds });
+      }
+    } catch (e) {
+      console.error("❌ Errore salvataggio ordine/spostamento:", e);
+    }
   };
 
   const columns = [[], [], []];
@@ -752,6 +783,7 @@ function App() {
         onDragStart={handleDragStart}
         onDragMove={handleDragMove}
         onDragEnd={handleDragEnd}
+        onDragCancel={handleDragCancel}
         collisionDetection={customCollisionDetection}
         modifiers={[snapCenterToCursor]}
         measuring={{ droppable: { strategy: MeasuringStrategy.WhileDragging } }}
@@ -802,13 +834,13 @@ function App() {
                         )}
                       </div>
                       <div className="column-scroll-area" onDoubleClick={() => { setAddingToDay(day); setInlineDayTask(""); }}>
-                        <SortableContext items={tasks[day] || []} strategy={verticalListSortingStrategy}>
+                        <SortableContext items={(tasks[day] || []).map(t => t.id || t.task)} strategy={verticalListSortingStrategy}>
                           {(tasks[day] || []).map((t) => (
                             <TaskItem key={t.id || t.task} task={t} toggleDone={() => toggleTaskDone(day, t.id, t.text || t.task)} editTaskText={(newText) => editTaskText(day, t.id, t.text || t.task, newText)} updateTask={(changes) => updateTaskPartial(day, t.id || t.task, changes)} />
                           ))}
                         </SortableContext>
                         {addingToDay === day && (
-                          <div className="inline-day-input-wrapper" onPointerDown={(e) => e.stopPropagation()}>
+                          <div className="inline-day-input-wrapper" onPointerDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
                             <textarea spellCheck={false} className="inline-day-textarea" placeholder="" value={inlineDayTask} autoFocus rows={2} onChange={(e) => { setInlineDayTask(e.target.value); }} onBlur={() => handleAddTaskToDay(day)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAddTaskToDay(day); } if (e.key === 'Escape') { setAddingToDay(null); setInlineDayTask(""); } }} />
                           </div>
                         )}
@@ -854,11 +886,11 @@ function App() {
                 {[0, 1, 2].map((colIdx) => (
                   <DroppableContainer key={`Backlog-col-${colIdx}`} className="activity-column" id={`Backlog-col-${colIdx}`}>
                     {colIdx === 0 && showInput && (
-                      <div className="inline-day-input-wrapper">
+                      <div className="inline-day-input-wrapper" onPointerDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
                         <textarea spellCheck={false} className="inline-day-textarea" placeholder="Inserisci task..." value={newTask} autoFocus rows={2} onChange={(e) => { setNewTask(e.target.value); }} onBlur={() => handleAddTask()} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleAddTask(); } if (e.key === 'Escape') { setShowInput(false); setNewTask(""); } }} />
                       </div>
                     )}
-                    <SortableContext items={columns[colIdx] || []} strategy={verticalListSortingStrategy}>
+                    <SortableContext items={(columns[colIdx] || []).map(t => t.id || t.task)} strategy={verticalListSortingStrategy}>
                       {columns[colIdx].map((t) => (
                         <TaskItem key={t.id || t.task} task={t} toggleDone={() => toggleTaskDone("Backlog", t.id, t.text || t.task)} editTaskText={(newText) => editTaskText("Backlog", t.id, t.text || t.task, newText)} updateTask={(changes) => updateTaskPartial("Backlog", t.id || t.task, changes)} />
                       ))}
@@ -908,11 +940,11 @@ function App() {
                 {[0, 1, 2].map((colIdx) => (
                   <DroppableContainer key={`Backlog-col-${colIdx}`} className="activity-column" id={`Backlog-col-${colIdx}`} disabled={isDraggingFromBacklog && hasMoved}>
                     {colIdx === 0 && showInput && (
-                      <div className="inline-day-input-wrapper">
+                      <div className="inline-day-input-wrapper" onPointerDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
                         <textarea spellCheck={false} className="inline-day-textarea" placeholder="Inserisci task..." value={newTask} autoFocus rows={2} onChange={(e) => { setNewTask(e.target.value); }} onBlur={() => handleAddTask()} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleAddTask(); } if (e.key === 'Escape') { setShowInput(false); setNewTask(""); } }} />
                       </div>
                     )}
-                    <SortableContext items={columns[colIdx] || []} strategy={verticalListSortingStrategy}>
+                    <SortableContext items={(columns[colIdx] || []).map(t => t.id || t.task)} strategy={verticalListSortingStrategy}>
                       {columns[colIdx].map((t) => (
                         <TaskItem key={t.id || t.task} task={t} toggleDone={() => toggleTaskDone("Backlog", t.id, t.text || t.task)} editTaskText={(newText) => editTaskText("Backlog", t.id, t.text || t.task, newText)} updateTask={(changes) => updateTaskPartial("Backlog", t.id || t.task, changes)} />
                       ))}

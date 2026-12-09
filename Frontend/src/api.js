@@ -102,6 +102,11 @@ export async function deleteTask(id) {
   return res.data;
 }
 
+export async function updateOrder(orderMap) {
+  const res = await api.post(`/update-order`, orderMap);
+  return res.data;
+}
+
 export function initSocket(onTaskCreated, onTaskUpdated, onTaskDeleted) {
   const token = localStorage.getItem("agenda_token");
   if (!token) return null;

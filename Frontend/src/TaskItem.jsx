@@ -125,6 +125,7 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
         onChange={(e) => updateTask && updateTask({ reminder_offset: parseInt(e.target.value, 10) })}
         onPointerDown={(e) => e.stopPropagation()}
         onTouchStart={(e) => e.stopPropagation()}
+        onTouchEnd={(e) => e.stopPropagation()}
         title="Cambia notifica"
         style={extraStyle}
       >
@@ -151,7 +152,9 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
           type="checkbox" 
           checked={task.done} 
           onChange={toggleDone}
-          onPointerDown={(e) => e.stopPropagation()} 
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
           style={{ margin: 0, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }} 
         />
       </div>
@@ -175,7 +178,8 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
             }}
             value={editText}
             onChange={(e) => setEditText(e.target.value)}
-            onPointerDown={(e) => e.stopPropagation()} 
+            onPointerDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.key === "Enter" && !e.shiftKey) {
@@ -202,6 +206,7 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
               onChange={(e) => setEditTime(e.target.value)}
               onPointerDown={(e) => e.stopPropagation()}
               onTouchStart={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
               onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); handleSave(); } if (e.key === "Escape") { setEditTime(task.time || ""); setIsEditing(false); } }}
               style={{ fontSize: "12px", padding: "1px 2px", borderRadius: "4px", border: "1px solid #aaa", background: "transparent", color: "inherit", cursor: "text", width: "100%", boxSizing: "border-box", minHeight: "18px", lineHeight: "1", textAlign: "center" }}
             />

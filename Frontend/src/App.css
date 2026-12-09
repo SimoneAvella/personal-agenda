@@ -875,6 +875,212 @@
 }
 
 /* =========================
+   TASK TIME, REMINDER & WHEEL PICKER
+========================= */
+.task-time-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  max-width: 100%;
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 2px;
+  border-bottom: 1px solid #eee;
+  padding-bottom: 2px;
+  justify-content: space-between;
+}
+
+/* ---- Reminder select (desktop) ---- */
+.reminder-select {
+  font-size: 9px !important;
+  height: 16px !important;
+  line-height: 16px !important;
+  padding: 0 4px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  border-radius: 4px !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+/* ---- Reminder dropdown (desktop) ---- */
+.reminder-dropdown {
+  position: fixed;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+  border: 1px solid #e2e8f0;
+  padding: 12px 16px;
+  min-width: 220px;
+  z-index: 99999;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.reminder-dropdown .reminder-sheet-option {
+  display: block;
+  width: 100%;
+}
+
+/* ---- Reminder badge mobile ---- */
+.reminder-badge-mobile {
+  font-size: 7px !important;
+  padding: 1px 2px !important;
+  flex-shrink: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* ---- Bottom sheet reminder ---- */
+.reminder-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.4);
+  z-index: 99999;
+  display: flex;
+  align-items: flex-end;
+}
+
+.reminder-sheet {
+  width: 100%;
+  background: white;
+  border-radius: 16px 16px 0 0;
+  padding: 12px 16px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  animation: slideUp 0.2s ease;
+}
+
+.reminder-sheet-handle {
+  width: 40px;
+  height: 4px;
+  background: #d1d5db;
+  border-radius: 2px;
+  margin: 0 auto 12px;
+}
+
+.reminder-sheet-title {
+  font-size: 0.9rem; /* Ingrandito da 0.85rem */
+  font-weight: 700;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 0 0 8px;
+}
+
+.reminder-sheet-option {
+  width: 100%;
+  padding: 14px 16px; /* Padding standard */
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 10px;
+  font-size: 1rem; /* Font standard */
+  font-weight: 500;
+  color: #1e293b;
+  cursor: pointer;
+}
+
+.reminder-sheet-option:active {
+  background: #f1f5f9;
+}
+
+.reminder-sheet-option.active {
+  background: #eff6ff;
+  color: #3b82f6;
+  font-weight: 700;
+}
+
+.task-item:has(.task-time-header) {
+  border-left: 4px solid #ff4d4f;
+  background: #fff5f5; /* Rosa/Rosso chiarissimo */
+  box-shadow: 0 2px 8px rgba(255, 77, 79, 0.15);
+}
+
+.task-text-content {
+  font-size: 0.95rem;
+  color: #1e293b;
+  line-height: 1.1;
+  width: 100%;
+}
+
+.task-text-content .task-alarm-icon {
+  display: inline-block;
+  vertical-align: baseline;
+  transform: scale(0.7); /* Riduce l'emoji del 30% */
+  transform-origin: left center;
+  margin-right: -2px; /* Compensa lo spazio extra dello scale */
+}
+
+/* --- TIME WHEEL PICKER --- */
+.time-wheel-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  background: #f1f1f1;
+  padding: 10px;
+  border-radius: 12px;
+  height: 120px;
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  border: 1px solid #ddd;
+}
+
+.time-wheel-column {
+  flex: 1;
+  height: 100%;
+  overflow-y: scroll;
+  scroll-snap-type: y mandatory;
+  text-align: center;
+  scrollbar-width: none; /* Firefox */
+}
+
+.time-wheel-column::-webkit-scrollbar {
+  display: none; /* Chrome/Safari */
+}
+
+.time-wheel-item {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+  font-weight: 500;
+  color: #aaa;
+  scroll-snap-align: center;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.time-wheel-item.active {
+  color: #ff4d4f;
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.time-wheel-center-bar {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 90%;
+  height: 40px;
+  border-top: 1px solid #ff4d4f44;
+  border-bottom: 1px solid #ff4d4f44;
+  pointer-events: none;
+  background: #ff4d4f05;
+}
+
+/* =========================
    MOBILE RESPONSIVE
 ========================= */
 @media (max-width: 768px) {
@@ -998,216 +1204,14 @@
     border-bottom: none !important;
     border-left: none !important;
     overflow: hidden;
-  .is-today {
-  border-top: 4px solid #007bff !important;
-  background: #f8fbff;
-}
-
-
-.task-time-header {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: nowrap;
-  overflow: hidden;
-  max-width: 100%;
-  box-sizing: border-box;
-  width: 100%;
-  margin-bottom: 2px;
-  border-bottom: 1px solid #eee;
-  padding-bottom: 2px;
-  justify-content: space-between;
-}
-
-/* ---- Reminder select (desktop) ---- */
-.reminder-select {
-    font-size: 9px !important;
-    height: 16px !important;
-    line-height: 16px !important;
-    padding: 0 4px !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    border-radius: 4px !important;
-    white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-  }
-
-/* ---- Reminder dropdown (desktop) ---- */
-.reminder-dropdown {
-  position: fixed;
-  background: white;
-  border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.15);
-  border: 1px solid #e2e8f0;
-  padding: 12px 16px;
-  min-width: 220px;
-  z-index: 99999;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.reminder-dropdown .reminder-sheet-option {
-  display: block;
-  width: 100%;
-}
-
-/* ---- Reminder badge mobile ---- */
-.reminder-badge-mobile {
-    font-size: 7px !important;
-    padding: 1px 2px !important;
-    flex-shrink: 0 !important;
-    white-space: nowrap !important;
-  }
-
-/* ---- Bottom sheet reminder ---- */
-.reminder-sheet-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.4);
-  z-index: 99999;
-  display: flex;
-  align-items: flex-end;
-}
-
-.reminder-sheet {
-  width: 100%;
-  background: white;
-  border-radius: 16px 16px 0 0;
-  padding: 12px 16px 32px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  animation: slideUp 0.2s ease;
-}
-
-.reminder-sheet-handle {
-  width: 40px;
-  height: 4px;
-  background: #d1d5db;
-  border-radius: 2px;
-  margin: 0 auto 12px;
-}
-
-.reminder-sheet-title {
-  font-size: 0.9rem; /* Ingrandito da 0.85rem */
-  font-weight: 700;
-  color: #94a3b8;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin: 0 0 8px;
-}
-
-.reminder-sheet-option {
-  width: 100%;
-  padding: 14px 16px; /* Padding standard */
-  text-align: left;
-  background: none;
-  border: none;
-  border-radius: 10px;
-  font-size: 1rem; /* Font standard */
-  font-weight: 500;
-  color: #1e293b;
-  cursor: pointer;
-}
-
-.reminder-sheet-option:active {
-  background: #f1f5f9;
-}
-
-.reminder-sheet-option.active {
-  background: #eff6ff;
-  color: #3b82f6;
-  font-weight: 700;
-}
-.task-item:has(.task-time-header) {
-  border-left: 4px solid #ff4d4f;
-  background: #fff5f5; /* Rosa/Rosso chiarissimo */
-  box-shadow: 0 2px 8px rgba(255, 77, 79, 0.15);
-}
-
-.task-text-content {
-  font-size: 0.95rem;
-  color: #1e293b;
-  line-height: 1.1;
-  width: 100%;
-}
-
-.task-text-content .task-alarm-icon {
-  display: inline-block;
-  vertical-align: baseline;
-  transform: scale(0.7); /* Riduce l'emoji del 30% */
-  transform-origin: left center;
-  margin-right: -2px; /* Compensa lo spazio extra dello scale */
-}
-
-/* --- TIME WHEEL PICKER --- */
-.time-wheel-container {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 10px;
-  background: #f1f1f1;
-  padding: 10px;
-  border-radius: 12px;
-  height: 120px;
-  position: relative;
-  overflow: hidden;
-  user-select: none;
-  border: 1px solid #ddd;
-}
-
-.time-wheel-column {
-  flex: 1;
-  height: 100%;
-  overflow-y: scroll;
-  scroll-snap-type: y mandatory;
-  text-align: center;
-  scrollbar-width: none; /* Firefox */
-}
-
-.time-wheel-column::-webkit-scrollbar {
-  display: none; /* Chrome/Safari */
-}
-
-.time-wheel-item {
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.2rem;
-  font-weight: 500;
-  color: #aaa;
-  scroll-snap-align: center;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.time-wheel-item.active {
-  color: #ff4d4f;
-  font-size: 1.6rem;
-  font-weight: 700;
-}
-
-.time-wheel-center-bar {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 90%;
-  height: 40px;
-  border-top: 1px solid #ff4d4f44;
-  border-bottom: 1px solid #ff4d4f44;
-  pointer-events: none;
-  background: #ff4d4f05;
-}
     padding: 0;
     display: flex;
     flex-direction: column;
+  }
+
+  .is-today {
+    border-top: 4px solid #007bff !important;
+    background: #f8fbff;
   }
 
   .mobile-backlog-column .column-scroll-area::-webkit-scrollbar {
