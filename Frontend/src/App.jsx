@@ -917,7 +917,7 @@ function App() {
                           </DroppableContainer>
                         )}
                       </div>
-                      <div className="column-scroll-area" onDoubleClick={() => { setAddingToDay(day); setInlineDayTask(""); }}>
+                      <div className="column-scroll-area" onDoubleClick={(e) => { if (e.target.closest('.task-item, .inline-day-input-wrapper')) return; setAddingToDay(day); setInlineDayTask(""); }}>
                         <SortableContext items={(tasks[day] || []).map(t => t.id || t.task)} strategy={verticalListSortingStrategy}>
                           {(tasks[day] || []).map((t) => (
                             <TaskItem key={t.id || t.task} task={t} toggleDone={() => toggleTaskDone(day, t.id, t.text || t.task)} editTaskText={(newText) => editTaskText(day, t.id, t.text || t.task, newText)} updateTask={(changes) => updateTaskPartial(day, t.id || t.task, changes)} />
@@ -966,7 +966,7 @@ function App() {
                   </DroppableContainer>
                 </div>
               </div>
-              <div className="backlog-columns" onDoubleClick={() => { setShowInput(true); setNewTask(""); }}>
+              <div className="backlog-columns" onDoubleClick={(e) => { if (e.target.closest('.task-item, .inline-day-input-wrapper')) return; setShowInput(true); setNewTask(""); }}>
                 {[0, 1, 2].map((colIdx) => (
                   <DroppableContainer key={`Backlog-col-${colIdx}`} className="activity-column" id={`Backlog-col-${colIdx}`}>
                     {colIdx === 0 && showInput && (
@@ -1020,7 +1020,7 @@ function App() {
                 <h2>Attività 📋</h2>
                 <button className="archive-close-btn" onClick={() => setShowArchiveModal(false)}>✕</button>
               </div>
-              <div className="backlog-columns mobile-archive-columns" onDoubleClick={() => { setShowInput(true); setNewTask(""); }}>
+              <div className="backlog-columns mobile-archive-columns" onDoubleClick={(e) => { if (e.target.closest('.task-item, .inline-day-input-wrapper')) return; setShowInput(true); setNewTask(""); }}>
                 {[0, 1, 2].map((colIdx) => (
                   <DroppableContainer key={`Backlog-col-${colIdx}`} className="activity-column" id={`Backlog-col-${colIdx}`} disabled={isDraggingFromBacklog && hasMoved}>
                     {colIdx === 0 && showInput && (

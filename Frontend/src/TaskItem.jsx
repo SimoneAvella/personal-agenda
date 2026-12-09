@@ -166,7 +166,10 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
       {...attributes} 
       {...(isEditing ? {} : listeners)}
       className={`task-item ${task.done ? "task-done" : ""}`}
-      onDoubleClick={startEditing}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        startEditing();
+      }}
       onTouchEnd={handleTouchEnd}
     >
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "3px", flexShrink: 0, minWidth: "12px", alignSelf: "center" }}>
