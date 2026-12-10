@@ -1269,19 +1269,19 @@ function App() {
                         <span className="mobile-menu-emoji-icon" aria-hidden="true">📋</span>
                       </button>
                     </DroppableContainer>
-                    <div className="action-btn-circ-wrapper" onClick={openRecurringModal}>
-                      <button type="button" className="action-btn-circ recurring" title="Task ricorrenti" aria-label="Task ricorrenti" style={{ pointerEvents: "none" }}>
-                        <HeaderAddIcon size={25} className="header-vector-icon" />
-                      </button>
-                    </div>
                     <DroppableContainer id="trash-zone" className="action-btn-circ-wrapper" onClick={() => setShowTrashModal(true)}>
                       <button type="button" className="action-btn-circ trash" title="Cestino" aria-label="Cestino" style={{ pointerEvents: "none" }}>
                         <span className="mobile-menu-emoji-icon" aria-hidden="true">🗑️</span>
                       </button>
                     </DroppableContainer>
+                    <div className="action-btn-circ-wrapper" onClick={openRecurringModal}>
+                      <button type="button" className="action-btn-circ recurring" title="Task ricorrenti" aria-label="Task ricorrenti" style={{ pointerEvents: "none" }}>
+                        <HeaderAddIcon size={29} className="header-vector-icon" />
+                      </button>
+                    </div>
                     <div className="action-btn-circ-wrapper" onClick={() => { setSearchQuery(""); setShowSearchModal(true); }}>
                       <button type="button" className="action-btn-circ search" title="Cerca task" aria-label="Cerca task" style={{ pointerEvents: "none" }}>
-                        <SearchModalIcon size={26} className="header-vector-icon" />
+                        <SearchModalIcon size={30} className="header-vector-icon" />
                       </button>
                     </div>
                   </div>
