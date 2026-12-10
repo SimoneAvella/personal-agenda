@@ -1150,15 +1150,6 @@ function App() {
       {isMobile && (
         <div className="mobile-top-nav">
           <div className="mobile-top-left">
-            <button
-              type="button"
-              className="mobile-search-btn"
-              onClick={() => { setSearchQuery(""); setShowSearchModal(true); }}
-              title="Cerca task"
-              aria-label="Cerca task"
-            >
-              <SearchModalIcon size={20} className="header-vector-icon" />
-            </button>
             {!isCurrentWeek && (
               <button
                 type="button"
@@ -1274,15 +1265,26 @@ function App() {
                 <div className="day-column mobile-backlog-column">
                   <h3>MENU 📋</h3>
                   <div className="mobile-action-center">
-                    <div className="action-btn-circ-wrapper" onClick={openRecurringModal}>
-                      <button type="button" className="action-btn-circ recurring" title="Task ricorrenti" style={{ pointerEvents: "none" }}><span className="icon">🔁</span></button>
-                    </div>
                     <DroppableContainer id="archive-zone" className="action-btn-circ-wrapper" onClick={() => setShowArchiveModal(true)}>
-                      <button className="action-btn-circ archive" title="Archivio" style={{ pointerEvents: "none" }}><span className="icon">📝 </span></button>
+                      <button type="button" className="action-btn-circ archive" title="Attività" aria-label="Attività" style={{ pointerEvents: "none" }}>
+                        <span className="mobile-menu-emoji-icon" aria-hidden="true">📋</span>
+                      </button>
                     </DroppableContainer>
+                    <div className="action-btn-circ-wrapper" onClick={openRecurringModal}>
+                      <button type="button" className="action-btn-circ recurring" title="Task ricorrenti" aria-label="Task ricorrenti" style={{ pointerEvents: "none" }}>
+                        <HeaderAddIcon size={25} className="header-vector-icon" />
+                      </button>
+                    </div>
                     <DroppableContainer id="trash-zone" className="action-btn-circ-wrapper" onClick={() => setShowTrashModal(true)}>
-                      <button className="action-btn-circ trash" title="Cestino" style={{ pointerEvents: "none" }}><span className="icon">🗑️</span></button>
+                      <button type="button" className="action-btn-circ trash" title="Cestino" aria-label="Cestino" style={{ pointerEvents: "none" }}>
+                        <span className="mobile-menu-emoji-icon" aria-hidden="true">🗑️</span>
+                      </button>
                     </DroppableContainer>
+                    <div className="action-btn-circ-wrapper" onClick={() => { setSearchQuery(""); setShowSearchModal(true); }}>
+                      <button type="button" className="action-btn-circ search" title="Cerca task" aria-label="Cerca task" style={{ pointerEvents: "none" }}>
+                        <SearchModalIcon size={26} className="header-vector-icon" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}

@@ -1284,11 +1284,12 @@
   .mobile-action-center {
     display: flex;
     flex-direction: column;
-    gap: 28px;
-    padding: 10px;
-    height: 100%;
+    flex: 1;
+    min-height: 0;
+    gap: 4px;
+    padding: 4px 6px;
     align-items: center;
-    justify-content: center;
+    justify-content: space-evenly;
   }
 
   .mobile-action-header-row {
@@ -1374,16 +1375,29 @@
   }
 
   .action-btn-circ {
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
+    width: 38px;
+    height: 28px;
+    border-radius: 10px;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-    font-size: 26px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
     padding: 0;
+  }
+
+  .mobile-menu-emoji-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 21px;
+    height: 21px;
+    font-size: 21px;
+    line-height: 1;
+    filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.16));
   }
 
   .action-btn-circ:active {
@@ -1391,24 +1405,17 @@
   }
 
   .action-btn-circ.add {
-    background: #000;
-    color: white;
-    border: 2px solid #000;
-    box-shadow: 3px 3px 0px rgba(0,0,0,0.2);
+    background: transparent;
+    border: none;
+    box-shadow: none;
   }
 
-  .action-btn-circ.archive {
-    background: #f1f5f9;
-    color: #0f172a;
-    border: 2px solid #334155;
-    box-shadow: 3px 3px 0px rgba(51,65,85,0.2);
-  }
-
-  .action-btn-circ.trash {
-    background: #fff5f5;
-    color: #ef4444;
-    border: 2px solid #ef4444;
-    box-shadow: 3px 3px 0px rgba(239,68,68,0.2);
+  .action-btn-circ.archive,
+  .action-btn-circ.trash,
+  .action-btn-circ.search {
+    background: transparent;
+    border: none;
+    box-shadow: none;
   }
 
   .action-btn-circ-wrapper.is-drag-over .action-btn-circ.archive,
@@ -2241,6 +2248,14 @@
 /* =========================
    TASK SCHEDULE BUTTON & MODAL
 ========================= */
+.task-main-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
 .task-item:has(.task-time-header),
 .task-item.task-has-time {
   border-left: 4px solid #ef4444;
@@ -2248,13 +2263,14 @@
 
 .task-schedule-trigger-btn {
   width: fit-content;
-  max-width: 100%;
+  max-width: calc(100% - 16px);
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
   gap: 4px;
   margin-top: 3px;
+  margin-left: 16px;
   padding: 3px 8px;
   border-radius: 5px;
   border: 1px solid #cbd5e1;
@@ -2514,9 +2530,23 @@
 }
 
 @media (max-width: 768px) {
+  .task-main-row {
+    gap: 2px;
+  }
+  .task-item:has(.task-time-header),
+  .task-item.task-has-time {
+    border-left-width: 3px;
+  }
   .task-schedule-trigger-btn {
-    font-size: 9.5px;
-    padding: 2px 6px;
+    max-width: calc(100% - 10px);
+    margin-left: 10px;
+    align-self: flex-start;
+    font-size: 8.5px;
+    padding: 1.5px 4.5px;
+    gap: 2.5px;
+    margin-top: 2px;
+    border-radius: 4px;
+    line-height: 1.15;
   }
   .task-schedule-modal-content {
     padding: 18px 15px;
@@ -2689,10 +2719,9 @@
     gap: 8px;
   }
   .action-btn-circ.recurring {
-    background: #eff6ff;
-    color: #2563eb;
-    border: 2px solid #3b82f6;
-    box-shadow: 3px 3px 0px rgba(37, 99, 235, 0.2);
+    background: transparent;
+    border: none;
+    box-shadow: none;
   }
 }
 
