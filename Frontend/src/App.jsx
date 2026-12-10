@@ -1489,7 +1489,7 @@ function App() {
           </div>
         )}
         {showSearchModal && (
-          <div className="trash-modal-overlay" onClick={() => setShowSearchModal(false)}>
+          <div className="trash-modal-overlay mobile-top-modal-overlay" onClick={() => setShowSearchModal(false)}>
             <div className="trash-modal-content search-modal-content" onClick={(e) => e.stopPropagation()}>
               <div className="overdue-modal-header">
                 <h2 className="modal-title-with-icon">
@@ -1563,7 +1563,7 @@ function App() {
           </div>
         )}
         {showRecurringModal && (
-          <div className="trash-modal-overlay task-schedule-modal-overlay" onClick={() => setShowRecurringModal(false)}>
+          <div className="trash-modal-overlay task-schedule-modal-overlay mobile-top-modal-overlay" onClick={() => setShowRecurringModal(false)}>
             <div
               className="trash-modal-content recurring-modal-content"
               onClick={(e) => e.stopPropagation()}

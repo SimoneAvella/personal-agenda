@@ -3003,8 +3003,20 @@
 }
 
 @media (max-width: 768px) {
-  .recurring-modal-content {
+  .mobile-top-modal-overlay {
+    align-items: flex-start;
+    padding: max(12px, env(safe-area-inset-top)) 8px 16px 8px;
+    overflow-y: auto;
+    box-sizing: border-box;
+  }
+  .mobile-top-modal-overlay .search-modal-content {
+    max-height: calc(100dvh - 28px);
     padding: 16px 14px;
+  }
+  .recurring-modal-content {
+    max-height: calc(100dvh - 28px);
+    padding: 14px 13px;
+    gap: 10px;
     width: 96vw;
   }
   .recurring-row-two {
