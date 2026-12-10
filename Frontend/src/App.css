@@ -1124,11 +1124,6 @@
   color: #3b82f6;
   font-weight: 700;
 }
-.task-item:has(.task-time-header) {
-  border-left: 4px solid #ff4d4f;
-  background: #fff5f5; /* Rosa/Rosso chiarissimo */
-  box-shadow: 0 2px 8px rgba(255, 77, 79, 0.15);
-}
 
 .task-text-content {
   font-size: 0.95rem;
@@ -2198,6 +2193,282 @@
   .overdue-item {
     padding: 8px 10px;
     gap: 8px;
+  }
+}
+
+/* =========================
+   TASK SCHEDULE BUTTON & MODAL
+========================= */
+.task-item:has(.task-time-header),
+.task-item.task-has-time {
+  border-left: 4px solid #ef4444;
+}
+
+.task-schedule-trigger-btn {
+  width: fit-content;
+  max-width: 100%;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  margin-top: 3px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  box-sizing: border-box;
+  overflow: hidden;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.task-schedule-trigger-btn:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.task-schedule-trigger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-schedule-modal-overlay {
+  background: rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(8px);
+}
+
+.task-schedule-modal-content {
+  font-family: 'Outfit', sans-serif;
+  width: 390px;
+  padding: 22px;
+  gap: 16px;
+  background: rgba(255, 255, 255, 0.96);
+  border-radius: 22px;
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  box-shadow: 0 24px 50px -12px rgba(15, 23, 42, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.7) inset;
+}
+
+.task-schedule-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.task-schedule-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.task-schedule-icon-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #fff1f2, #ffe4e6);
+  border: 1px solid #fecdd3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  flex-shrink: 0;
+}
+
+.task-schedule-title-group {
+  min-width: 0;
+  flex: 1;
+}
+
+.task-schedule-title-group h3 {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.task-schedule-task-preview {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.task-schedule-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.task-schedule-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+}
+
+.task-schedule-time-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-schedule-time-input {
+  flex: 1;
+  font-family: inherit;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 10px 14px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #0f172a;
+  box-sizing: border-box;
+  outline: none;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.task-schedule-time-input:focus {
+  border-color: #3b82f6;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+}
+
+.task-schedule-clear-btn {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.task-schedule-clear-btn:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+
+.task-schedule-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.task-schedule-option {
+  width: 100%;
+  padding: 9px 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: left;
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 11px;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.task-schedule-option:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.task-schedule-option.active {
+  background: linear-gradient(135deg, #eff6ff, #dbeafe);
+  border-color: #3b82f6;
+  color: #1d4ed8;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.16);
+}
+
+.task-schedule-option-check {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #2563eb;
+  flex-shrink: 0;
+}
+
+.task-schedule-footer {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.task-schedule-cancel-btn,
+.task-schedule-save-btn {
+  flex: 1;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.task-schedule-cancel-btn {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+}
+
+.task-schedule-cancel-btn:hover {
+  background: #f1f5f9;
+}
+
+.task-schedule-save-btn {
+  background: linear-gradient(135deg, #3b82f6, #2563eb);
+  border: none;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+}
+
+.task-schedule-save-btn:hover {
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.36);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 768px) {
+  .task-schedule-trigger-btn {
+    font-size: 9.5px;
+    padding: 2px 6px;
+  }
+  .task-schedule-modal-content {
+    padding: 18px 15px;
+    border-radius: 20px;
+  }
+  .task-schedule-option {
+    font-size: 0.82rem;
+    padding: 9px 10px;
   }
 }
 

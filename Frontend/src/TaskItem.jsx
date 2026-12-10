@@ -30,8 +30,14 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
   const displayText = task.text || task.task || "";
   const [editText, setEditText] = useState(displayText);
   const [editTime, setEditTime] = useState(task.time || "");
+  const currentOffset = task.reminder_offset !== undefined ? task.reminder_offset : 60;
+  const currentOption = REMINDER_OPTIONS.find(o => o.value === currentOffset) || REMINDER_OPTIONS[4];
+  const [editOffset, setEditOffset] = useState(currentOffset);
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [draftTime, setDraftTime] = useState("");
+  const [draftOffset, setDraftOffset] = useState(currentOffset);
+  const editOption = REMINDER_OPTIONS.find(o => o.value === editOffset) || REMINDER_OPTIONS[4];
   const inputRef = useRef(null);
-  const isMobile = ('ontouchstart' in window) || window.innerWidth <= 768;
   const lastTapRef = useRef(0);
   const handleSaveRef = useRef(null);
 
@@ -39,6 +45,8 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
     if (task.done) return;
     setEditText(displayText);
     setEditTime(task.time || "");
+    setEditOffset(currentOffset);
+    setShowScheduleModal(false);
     setIsEditing(true);
   };
 
@@ -50,9 +58,6 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
     }
     lastTapRef.current = now;
   };
-
-  const currentOffset = task.reminder_offset !== undefined ? task.reminder_offset : 60;
-  const currentOption = REMINDER_OPTIONS.find(o => o.value === currentOffset) || REMINDER_OPTIONS[4];
 
   const adjustTextareaHeight = (el) => {
     if (!el) return;
@@ -79,7 +84,8 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
     transition,
   };
 
-  const handleSave = () => {
+  const handleSave = (overrideTime, overrideOffset) => {
+    setShowScheduleModal(false);
     setIsEditing(false);
     let finalString = editText.trim();
     if (finalString === "") { setEditText(displayText); return; }
@@ -93,17 +99,22 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
     const cleanedText = extractedTime ? finalString.replace(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/, '').trim() : finalString;
     const finalText = cleanedText ? cleanedText.charAt(0).toUpperCase() + cleanedText.slice(1) : finalString;
 
-    // Orario: usa quello estratto dal testo, poi quello dell'input time, altrimenti mantieni quello esistente
-    const newTime = extractedTime !== null ? extractedTime : (editTime || task.time || null);
+    const timeToUse = overrideTime !== undefined ? overrideTime : editTime;
+    const offsetToUse = overrideOffset !== undefined ? overrideOffset : editOffset;
+
+    // Orario: usa quello estratto dal testo, altrimenti quello impostato (null se rimosso)
+    const newTime = extractedTime !== null ? extractedTime : (timeToUse || null);
 
     const textChanged = finalText !== displayText;
     const timeChanged = newTime !== (task.time || null);
+    const offsetChanged = offsetToUse !== currentOffset;
 
     // Manda tutto in un unico PATCH per evitare race condition
-    if (textChanged || timeChanged) {
+    if (textChanged || timeChanged || offsetChanged) {
       const changes = {};
       if (textChanged) changes.text = finalText;
       if (timeChanged) changes.time = newTime;
+      if (offsetChanged) changes.reminder_offset = offsetToUse;
       if (updateTask) {
         updateTask(changes);
       } else if (textChanged) {
@@ -121,7 +132,7 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
   const wrapperRef = useRef(null);
 
   useEffect(() => {
-    if (!isEditing) return;
+    if (!isEditing || showScheduleModal) return;
     const handleClickOutside = (e) => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
         handleSaveRef.current?.();
@@ -140,29 +151,10 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
       document.removeEventListener("touchstart", handleClickOutside);
       document.removeEventListener("visibilitychange", handleVisibilityHidden);
     };
-  }, [isEditing]);
+  }, [isEditing, showScheduleModal]);
 
-  // Funzione per il rendering del reminder
-  // Usiamo la select nativa su TUTTI i dispositivi: su mobile il sistema apre il picker nativo
-  // che è touch-friendly e non interferisce con dnd-kit o gli eventi React.
-  const renderReminderControl = (extraStyle = {}) => {
-    return (
-      <select
-        className="reminder-select"
-        value={currentOffset}
-        onChange={(e) => updateTask && updateTask({ reminder_offset: parseInt(e.target.value, 10) })}
-        onPointerDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-        onTouchEnd={(e) => e.stopPropagation()}
-        title="Cambia notifica"
-        style={extraStyle}
-      >
-        {REMINDER_OPTIONS.map(o => (
-          <option key={o.value} value={o.value}>{o.short}</option>
-        ))}
-      </select>
-    );
-  };
+  const activeTime = isEditing ? editTime : (task.time || "");
+  const activeOption = isEditing ? editOption : currentOption;
 
   return (
     <div 
@@ -170,25 +162,22 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
       style={style} 
       {...attributes} 
       {...(isEditing ? {} : listeners)}
-      className={`task-item ${task.done ? "task-done" : ""}`}
+      className={`task-item ${task.done ? "task-done" : ""} ${activeTime ? "task-has-time" : ""}`}
       onDoubleClick={(e) => {
         e.stopPropagation();
         startEditing();
       }}
       onTouchEnd={handleTouchEnd}
     >
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "3px", flexShrink: 0, minWidth: "12px", alignSelf: "center" }}>
-        {task.time && <span style={{ fontSize: "9px", lineHeight: "1", textAlign: "center", display: "block", transform: "translateX(-1.5px)" }}>⏰</span>}
-        <input 
-          type="checkbox" 
-          checked={task.done} 
-          onChange={toggleDone}
-          onPointerDown={(e) => e.stopPropagation()}
-          onTouchStart={(e) => e.stopPropagation()}
-          onTouchEnd={(e) => e.stopPropagation()}
-          style={{ margin: 0, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }} 
-        />
-      </div>
+      <input 
+        type="checkbox" 
+        checked={task.done} 
+        onChange={toggleDone}
+        onPointerDown={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
+        onTouchEnd={(e) => e.stopPropagation()}
+        style={{ margin: 0, cursor: "pointer", flexShrink: 0 }} 
+      />
       
       <div ref={wrapperRef} style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, boxSizing: "border-box", gap: "2px" }}>
         {isEditing ? (
@@ -233,33 +222,147 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
           </span>
         )}
 
-        {isEditing ? (
-          <div className="task-time-header" style={{ display: 'flex', flexDirection: 'column', gap: '2px', width: '138%', borderTop: '1px solid #eee', paddingTop: '2px', marginTop: '1px', marginBottom: '-10px', transform: 'scale(0.72)', transformOrigin: 'top left' }}>
-            <input
-              type="time"
-              value={editTime}
-              onChange={(e) => setEditTime(e.target.value)}
-              onPointerDown={(e) => e.stopPropagation()}
-              onTouchStart={(e) => e.stopPropagation()}
-              onTouchEnd={(e) => e.stopPropagation()}
-              onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); handleSave(); } if (e.key === "Escape") { setEditTime(task.time || ""); setIsEditing(false); } }}
-              style={{ fontSize: "12px", padding: "1px 2px", borderRadius: "4px", border: "1px solid #aaa", background: "transparent", color: "inherit", cursor: "text", width: "100%", boxSizing: "border-box", minHeight: "18px", lineHeight: "1", textAlign: "center" }}
-            />
-            {updateTask && renderReminderControl()}
-          </div>
-        ) : task.time ? (
-          <div className="task-time-header" style={{ display: 'flex', flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', justifyContent: 'flex-start', gap: '1px', width: '100%', overflow: 'hidden' }}>
-            <span className="task-time-label" style={{ flexShrink: 1, whiteSpace: 'nowrap', minWidth: 0, textOverflow: 'ellipsis', overflow: 'hidden' }}>{task.time}</span>
-            {isMobile ? (
-              <span className="reminder-badge-mobile" style={{ cursor: "default", flexShrink: 1, whiteSpace: 'nowrap', minWidth: 0, textOverflow: 'ellipsis', overflow: 'hidden' }}>
-                {currentOption.short}
-              </span>
-            ) : (
-              updateTask && renderReminderControl()
-            )}
-          </div>
-        ) : null}
+        {(isEditing || task.time) && (
+          <button
+            type="button"
+            className="task-schedule-trigger-btn"
+            style={task.done ? { cursor: "default" } : undefined}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (task.done) return;
+              setDraftTime(isEditing ? editTime : (task.time || ""));
+              setDraftOffset(isEditing ? editOffset : currentOffset);
+              setShowScheduleModal(true);
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchEnd={(e) => e.stopPropagation()}
+            title="Imposta orario e notifica"
+          >
+            <span>⏰</span>
+            <span className="task-schedule-trigger-label">
+              {activeTime ? `${activeTime}\u00A0\u00A0${activeOption.short}` : "Orario e notifica"}
+            </span>
+          </button>
+        )}
       </div>
+
+      {showScheduleModal && createPortal(
+        <div
+          className="trash-modal-overlay task-schedule-modal-overlay"
+          onClick={(e) => { e.stopPropagation(); setShowScheduleModal(false); }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+        >
+          <div
+            className="trash-modal-content task-schedule-modal-content"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Escape") {
+                setShowScheduleModal(false);
+              }
+            }}
+          >
+            <div className="task-schedule-header">
+              <div className="task-schedule-header-left">
+                <div className="task-schedule-icon-badge">⏰</div>
+                <div className="task-schedule-title-group">
+                  <h3>Orario e Notifica</h3>
+                  {displayText && <p className="task-schedule-task-preview">{displayText}</p>}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="overdue-close-btn"
+                onClick={() => setShowScheduleModal(false)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="task-schedule-section">
+              <label className="task-schedule-label">🕒 Orario</label>
+              <div className="task-schedule-time-row">
+                <input
+                  type="time"
+                  className="task-schedule-time-input"
+                  value={draftTime}
+                  onChange={(e) => setDraftTime(e.target.value)}
+                />
+                {draftTime && (
+                  <button
+                    type="button"
+                    className="task-schedule-clear-btn"
+                    onClick={() => setDraftTime("")}
+                    title="Rimuovi orario"
+                  >
+                    ✕ Rimuovi
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="task-schedule-section">
+              <label className="task-schedule-label">🔔 Notifica</label>
+              <div className="task-schedule-options">
+                {REMINDER_OPTIONS.map((o) => {
+                  const isActive = draftOffset === o.value;
+                  return (
+                    <button
+                      key={o.value}
+                      type="button"
+                      className={`task-schedule-option ${isActive ? "active" : ""}`}
+                      onClick={() => setDraftOffset(o.value)}
+                    >
+                      <span>{o.label.replace(/^🔔\s*/, "")}</span>
+                      {isActive && <span className="task-schedule-option-check">✓</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="task-schedule-footer">
+              <button
+                type="button"
+                className="task-schedule-cancel-btn"
+                onClick={() => setShowScheduleModal(false)}
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                className="task-schedule-save-btn"
+                onClick={() => {
+                  if (isEditing) {
+                    setEditTime(draftTime);
+                    setEditOffset(draftOffset);
+                    handleSave(draftTime, draftOffset);
+                    return;
+                  }
+                  setShowScheduleModal(false);
+                  const newTime = draftTime || null;
+                  const timeChanged = newTime !== (task.time || null);
+                  const offsetChanged = draftOffset !== currentOffset;
+                  if ((timeChanged || offsetChanged) && updateTask) {
+                    const changes = {};
+                    if (timeChanged) changes.time = newTime;
+                    if (offsetChanged) changes.reminder_offset = draftOffset;
+                    updateTask(changes);
+                  }
+                }}
+              >
+                Salva
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 }
