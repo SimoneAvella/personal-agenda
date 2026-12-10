@@ -54,12 +54,17 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
   const currentOffset = task.reminder_offset !== undefined ? task.reminder_offset : 60;
   const currentOption = REMINDER_OPTIONS.find(o => o.value === currentOffset) || REMINDER_OPTIONS[4];
 
+  const adjustTextareaHeight = (el) => {
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = el.scrollHeight + "px";
+  };
+
   useEffect(() => {
     if (isEditing && inputRef.current) {
       inputRef.current.focus();
       inputRef.current.selectionStart = inputRef.current.value.length;
-      inputRef.current.style.height = "auto";
-      inputRef.current.style.height = inputRef.current.scrollHeight + "px";
+      adjustTextareaHeight(inputRef.current);
     }
   }, [isEditing]);
 
@@ -189,8 +194,11 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
         {isEditing ? (
           <textarea
             ref={inputRef}
+            className="task-text-content"
+            rows={1}
             spellCheck={false}
             style={{ 
+              display: "block",
               width: "100%",
               border: "none", 
               padding: "0", 
@@ -198,12 +206,13 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
               overflow: "hidden", 
               outline: "none", 
               fontFamily: "inherit", 
-              fontSize: "inherit", 
-              lineHeight: "inherit",
               background: "transparent"
             }}
             value={editText}
-            onChange={(e) => setEditText(e.target.value)}
+            onChange={(e) => {
+              setEditText(e.target.value);
+              adjustTextareaHeight(e.target);
+            }}
             onPointerDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
