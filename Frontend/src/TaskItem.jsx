@@ -4,6 +4,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { parseTime, stripTime } from "./utils/dates";
+import { ScheduleModalIcon, ClockFieldIcon, BellFieldIcon } from "./ModalIcons";
 
 const REMINDER_OPTIONS = [
   { value: 0,   label: '🔔 Al momento esatto',  short: '🔔0m' },
@@ -269,7 +270,9 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
           >
             <div className="task-schedule-header">
               <div className="task-schedule-header-left">
-                <div className="task-schedule-icon-badge">⏰</div>
+                <div className="task-schedule-icon-badge">
+                  <ScheduleModalIcon size={22} />
+                </div>
                 <div className="task-schedule-title-group">
                   <h3>Orario e Notifica</h3>
                   {displayText && <p className="task-schedule-task-preview">{displayText}</p>}
@@ -285,7 +288,10 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
             </div>
 
             <div className="task-schedule-section">
-              <label className="task-schedule-label">🕒 Orario</label>
+              <label className="task-schedule-label">
+                <ClockFieldIcon size={14} />
+                <span>Orario</span>
+              </label>
               <div className="task-schedule-time-row">
                 <input
                   type="time"
@@ -307,7 +313,10 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
             </div>
 
             <div className="task-schedule-section">
-              <label className="task-schedule-label">🔔 Notifica</label>
+              <label className="task-schedule-label">
+                <BellFieldIcon size={14} />
+                <span>Notifica</span>
+              </label>
               <div className="task-schedule-options">
                 {REMINDER_OPTIONS.map((o) => {
                   const isActive = draftOffset === o.value;

@@ -186,6 +186,21 @@ export async function updateOrder(orderMap) {
   });
 }
 
+export async function getRecurringRules() {
+  const res = await api.get(`/recurring`, { timeout: 15000 });
+  return res.data;
+}
+
+export async function createRecurringRule(rule) {
+  const res = await api.post(`/recurring`, rule, { timeout: 15000 });
+  return res.data;
+}
+
+export async function deleteRecurringRule(ruleId) {
+  const res = await api.delete(`/recurring/${encodeURIComponent(ruleId)}`, { timeout: 15000 });
+  return res.data;
+}
+
 export function initSocket(onTaskCreated, onTaskUpdated, onTaskDeleted) {
   const token = localStorage.getItem("agenda_token");
   if (!token) return null;

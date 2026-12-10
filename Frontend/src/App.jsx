@@ -7,7 +7,7 @@ const ENABLE_WEEK_EDGE_DRAG = true; // set to false to disable
 import { createPortal } from "react-dom";
 import { getWeekDates, getTodayString, getWeekStartMonday, parseDayKeyToDate } from "./utils/dates";
 import TaskItem from "./TaskItem";
-import { getTasks, moveTaskAPI, checkAuth, logout, API_BASE_URL, initSocket, addTask as apiAddTask, patchTask as apiPatchTask, deleteTask as apiDeleteTask, updateOrder as apiUpdateOrder, hasPendingWrites, waitForPendingWrites, getWriteGeneration } from "./api";
+import { getTasks, moveTaskAPI, checkAuth, logout, API_BASE_URL, initSocket, addTask as apiAddTask, patchTask as apiPatchTask, deleteTask as apiDeleteTask, updateOrder as apiUpdateOrder, getRecurringRules, createRecurringRule, deleteRecurringRule, hasPendingWrites, waitForPendingWrites, getWriteGeneration } from "./api";
 import { snapCenterToCursor } from "@dnd-kit/modifiers";
 import {
   DndContext,
@@ -28,6 +28,80 @@ import {
 } from "@dnd-kit/sortable";
 import DroppableContainer from "./DroppableContainer";
 import Login from "./Login";
+import {
+  HeaderAddIcon,
+  OverdueModalIcon,
+  SearchModalIcon,
+  ClipboardModalIcon,
+  NamedayIcon,
+  CalendarFieldIcon,
+  ClockFieldIcon,
+  BellFieldIcon,
+  ViewEyeIcon,
+} from "./ModalIcons";
+
+const RECURRING_PRESETS = [
+  { id: "task", label: "Task", prefix: "", placeholder: "Es. Pagare affitto, Palestra...", fixedYearly: false },
+  { id: "birthday", label: "Compleanno", prefix: "🎂 Compleanno ", placeholder: "Es. Marco...", fixedYearly: true },
+  { id: "nameday", label: "Onomastico", prefix: "🎉 Onomastico ", placeholder: "Es. Simone...", fixedYearly: true },
+];
+
+const RECURRING_CADENCE_OPTIONS = [
+  { id: "daily", label: "Ogni giorno" },
+  { id: "weekly", label: "Ogni settimana" },
+  { id: "biweekly", label: "Ogni 2 sett." },
+  { id: "monthly", label: "Ogni mese" },
+  { id: "yearly", label: "Ogni anno" },
+];
+
+const RECURRING_CADENCE_LABELS = {
+  daily: "Ogni giorno",
+  weekly: "Ogni settimana",
+  biweekly: "Ogni 2 settimane",
+  monthly: "Ogni mese",
+  yearly: "Ogni anno",
+};
+
+const RECURRING_REMINDER_OPTIONS = [
+  { value: 0, label: "Al momento esatto" },
+  { value: 5, label: "5 min prima" },
+  { value: 15, label: "15 min prima" },
+  { value: 30, label: "30 min prima" },
+  { value: 60, label: "1 ora prima" },
+  { value: 120, label: "2 ore prima" },
+];
+
+function toIsoDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function doesRecurringRuleMatchDate(rule, targetDate) {
+  if (!rule?.start_date) return false;
+  const parts = String(rule.start_date).split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return false;
+  const start = new Date(parts[0], parts[1] - 1, parts[2]);
+  start.setHours(0, 0, 0, 0);
+  const target = new Date(targetDate);
+  target.setHours(0, 0, 0, 0);
+  if (target < start) return false;
+
+  const cadence = rule.cadence || "monthly";
+  if (cadence === "daily") return true;
+  const diffDays = Math.round((target.getTime() - start.getTime()) / (24 * 60 * 60 * 1000));
+  if (cadence === "weekly") return diffDays % 7 === 0;
+  if (cadence === "biweekly") return diffDays % 14 === 0;
+  if (cadence === "monthly") {
+    const maxDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+    return target.getDate() === Math.min(start.getDate(), maxDay);
+  }
+  if (cadence === "yearly") {
+    if (target.getMonth() !== start.getMonth()) return false;
+    const maxDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+    const expectedDay = start.getMonth() === 1 ? Math.min(start.getDate(), maxDay) : start.getDate();
+    return target.getDate() === expectedDay;
+  }
+  return false;
+}
 
 function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -43,6 +117,19 @@ function App() {
   const [showTrashModal, setShowTrashModal] = useState(false);
   const [showEmptyTrashConfirm, setShowEmptyTrashConfirm] = useState(false);
   const [showOverdueModal, setShowOverdueModal] = useState(false);
+  const [showSearchModal, setShowSearchModal] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [showRecurringModal, setShowRecurringModal] = useState(false);
+  const [recurringRules, setRecurringRules] = useState([]);
+  const [recPreset, setRecPreset] = useState("task");
+  const [recCadence, setRecCadence] = useState("monthly");
+  const [recText, setRecText] = useState("");
+  const [recStartDate, setRecStartDate] = useState(() => toIsoDate(new Date()));
+  const [recTime, setRecTime] = useState("");
+  const [recOffset, setRecOffset] = useState(60);
+  const [recSaving, setRecSaving] = useState(false);
+  const [recError, setRecError] = useState("");
+  const recInputRef = useRef(null);
   const [activeTask, setActiveTask] = useState(null);
   const [showArchiveModal, setShowArchiveModal] = useState(false);
   const [movingTaskId, setMovingTaskId] = useState(null);
@@ -166,6 +253,12 @@ function App() {
 
   const isCalendarDay = (dayKey) => Boolean(dayKey && dayKey !== "Backlog" && dayKey !== "Trash");
 
+  const isCurrentWeek = useMemo(() => {
+    const viewingMonday = getWeekStartMonday(weekStart);
+    const realMonday = getWeekStartMonday(new Date());
+    return viewingMonday.getTime() === realMonday.getTime();
+  }, [weekStart]);
+
   const overdueTasks = useMemo(() => {
     const today = new Date();
     const realMonday = getWeekStartMonday(today);
@@ -186,6 +279,59 @@ function App() {
     items.sort((a, b) => b.date.getTime() - a.date.getTime());
     return items;
   }, [tasks]);
+
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    const today = new Date();
+    const results = [];
+
+    Object.entries(tasks).forEach(([dayKey, list]) => {
+      if (!Array.isArray(list)) return;
+      const isCal = isCalendarDay(dayKey);
+      const taskDate = isCal ? parseDayKeyToDate(dayKey, today) : null;
+      const locationLabel =
+        dayKey === "Backlog" ? "Attività 📋" :
+        dayKey === "Trash" ? "Cestino 🗑️" :
+        dayKey;
+
+      list.forEach((task) => {
+        const text = (task.text || task.task || "");
+        const haystack = `${text} ${task.time || ""} ${locationLabel}`.toLowerCase();
+        if (haystack.includes(q)) {
+          results.push({
+            day: dayKey,
+            locationLabel,
+            date: taskDate,
+            task,
+            priority: isCal ? 0 : dayKey === "Backlog" ? 1 : 2,
+          });
+        }
+      });
+    });
+
+    results.sort((a, b) => {
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      if (a.date && b.date) return b.date.getTime() - a.date.getTime();
+      return 0;
+    });
+    return results;
+  }, [tasks, searchQuery]);
+
+  const existingRecurringTaskIds = useMemo(() => {
+    const ids = new Set();
+    Object.values(tasks).forEach((list) => {
+      if (!Array.isArray(list)) return;
+      list.forEach((t) => {
+        if (t?.id && String(t.id).startsWith("rec-")) {
+          ids.add(String(t.id));
+        }
+      });
+    });
+    return ids;
+  }, [tasks]);
+
+  const weekMondayDate = useMemo(() => getWeekStartMonday(weekStart), [weekStart]);
 
   const sortGroupByTime = (items) => {
     const timed = items.filter(t => t.time);
@@ -236,10 +382,102 @@ function App() {
     }
   };
 
+  const fetchRecurringRules = async () => {
+    if (!isAuthenticated) return;
+    try {
+      const rules = await getRecurringRules();
+      if (Array.isArray(rules)) setRecurringRules(rules);
+    } catch (e) {
+      console.error("❌ Errore fetchRecurringRules:", e);
+    }
+  };
+
+  const openRecurringModal = () => {
+    const defaultPreset = RECURRING_PRESETS[0];
+    setRecPreset(defaultPreset.id);
+    setRecCadence(defaultPreset.fixedYearly ? "yearly" : "monthly");
+    setRecText(defaultPreset.prefix);
+    setRecStartDate(toIsoDate(new Date()));
+    setRecTime("");
+    setRecOffset(60);
+    setRecError("");
+    setShowRecurringModal(true);
+    fetchRecurringRules();
+  };
+
+  const handleSelectRecurringPreset = (presetObj) => {
+    const prevPresetObj = RECURRING_PRESETS.find((p) => p.id === recPreset);
+    setRecPreset(presetObj.id);
+    if (presetObj.fixedYearly) {
+      setRecCadence("yearly");
+    } else if (prevPresetObj?.fixedYearly) {
+      setRecCadence("monthly");
+    }
+    setRecText((prev) => {
+      const isOnlyPresetOrEmpty =
+        !prev.trim() ||
+        RECURRING_PRESETS.some((p) => p.prefix && prev.trim() === p.prefix.trim());
+      if (isOnlyPresetOrEmpty) return presetObj.prefix;
+      const withoutOldPrefix = RECURRING_PRESETS.reduce((acc, p) => {
+        if (p.prefix && acc.startsWith(p.prefix)) return acc.slice(p.prefix.length);
+        return acc;
+      }, prev);
+      return `${presetObj.prefix}${withoutOldPrefix}`;
+    });
+    setTimeout(() => {
+      if (recInputRef.current) {
+        recInputRef.current.focus();
+        recInputRef.current.selectionStart = recInputRef.current.value.length;
+      }
+    }, 0);
+  };
+
+  const handleCreateRecurring = async (e) => {
+    e.preventDefault();
+    const cleaned = recText.trim();
+    const activePresetObj = RECURRING_PRESETS.find((p) => p.id === recPreset);
+    if (!cleaned || (activePresetObj?.prefix && cleaned === activePresetObj.prefix.trim())) {
+      setRecError(activePresetObj?.fixedYearly ? "Scrivi il nome della persona." : "Scrivi il testo del task.");
+      return;
+    }
+    setRecSaving(true);
+    setRecError("");
+    try {
+      const formattedText = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+      await createRecurringRule({
+        text: formattedText,
+        preset: recPreset,
+        cadence: activePresetObj?.fixedYearly ? "yearly" : recCadence,
+        start_date: recStartDate,
+        time: recTime || null,
+        reminder_offset: recOffset,
+      });
+      setRecText(activePresetObj ? activePresetObj.prefix : "");
+      setRecTime("");
+      await Promise.all([fetchRecurringRules(), fetchTasks()]);
+    } catch (err) {
+      console.error("❌ Errore createRecurringRule:", err);
+      setRecError("Errore durante il salvataggio. Riprova.");
+    } finally {
+      setRecSaving(false);
+    }
+  };
+
+  const handleDeleteRecurring = async (ruleId) => {
+    try {
+      await deleteRecurringRule(ruleId);
+      setRecurringRules((prev) => prev.filter((r) => r.id !== ruleId));
+      await fetchTasks();
+    } catch (err) {
+      console.error("❌ Errore deleteRecurringRule:", err);
+    }
+  };
+
   useEffect(() => {
     if (!isAuthenticated) return;
 
     fetchTasks();
+    fetchRecurringRules();
 
     const handleFocusOrVisibility = () => {
       if (document.visibilityState === 'hidden') {
@@ -522,6 +760,7 @@ function App() {
     const trashTasks = tasks["Trash"] || [];
     setTasks(prev => ({ ...prev, Trash: [] }));
     setShowEmptyTrashConfirm(false);
+    setShowTrashModal(false);
     trashTasks.forEach(t => {
       apiDeleteTask(t.id).catch(e => console.error("❌ DELETE emptyTrash failed:", e));
     });
@@ -910,7 +1149,28 @@ function App() {
     <div className={`app-container ${draggingEdge ? `edge-active-${draggingEdge}` : ""}`} >
       {isMobile && (
         <div className="mobile-top-nav">
-          <span className="mobile-top-spacer" aria-hidden="true" />
+          <div className="mobile-top-left">
+            <button
+              type="button"
+              className="mobile-search-btn"
+              onClick={() => { setSearchQuery(""); setShowSearchModal(true); }}
+              title="Cerca task"
+              aria-label="Cerca task"
+            >
+              <SearchModalIcon size={20} className="header-vector-icon" />
+            </button>
+            {!isCurrentWeek && (
+              <button
+                type="button"
+                className="mobile-today-btn"
+                onClick={() => setWeekStart(new Date())}
+                title="Torna alla settimana corrente"
+                aria-label="Torna alla settimana corrente"
+              >
+                ↩ Oggi
+              </button>
+            )}
+          </div>
           <span className="mobile-title">Calendario 🗓️</span>
           <div className="mobile-top-right">
             {overdueTasks.length > 0 && renderOverdueBadge("overdue-badge-mobile")}
@@ -978,6 +1238,27 @@ function App() {
                             <TaskItem key={t.id || t.task} task={t} toggleDone={() => toggleTaskDone(day, t.id, t.text || t.task)} editTaskText={(newText) => editTaskText(day, t.id, t.text || t.task, newText)} updateTask={(changes) => updateTaskPartial(day, t.id || t.task, changes)} />
                           ))}
                         </SortableContext>
+                        {(() => {
+                          const colDate = new Date(weekMondayDate);
+                          colDate.setDate(weekMondayDate.getDate() + i);
+                          const colIso = toIsoDate(colDate);
+                          return recurringRules
+                            .filter((rule) => !existingRecurringTaskIds.has(`rec-${rule.id}-${colIso}`) && doesRecurringRuleMatchDate(rule, colDate))
+                            .map((rule) => (
+                              <div
+                                key={`rec-preview-${rule.id}-${colIso}`}
+                                className="recurring-preview-item"
+                                onClick={openRecurringModal}
+                                title="Ricorrenza programmata (clicca per gestire)"
+                              >
+                                <span className="recurring-preview-badge">🔁</span>
+                                <div className="recurring-preview-info">
+                                  <span className="recurring-preview-text">{rule.text}</span>
+                                  {rule.time && <span className="recurring-preview-time">⏰ {rule.time}</span>}
+                                </div>
+                              </div>
+                            ));
+                        })()}
                         {addingToDay === day && (
                           <div className="inline-day-input-wrapper" onPointerDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
                             <textarea spellCheck={false} className="inline-day-textarea" placeholder="" value={inlineDayTask} autoFocus rows={2} onChange={(e) => { setInlineDayTask(e.target.value); }} onBlur={() => handleAddTaskToDay(day)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAddTaskToDay(day); } if (e.key === 'Escape') { setAddingToDay(null); setInlineDayTask(""); } }} />
@@ -993,6 +1274,9 @@ function App() {
                 <div className="day-column mobile-backlog-column">
                   <h3>MENU 📋</h3>
                   <div className="mobile-action-center">
+                    <div className="action-btn-circ-wrapper" onClick={openRecurringModal}>
+                      <button type="button" className="action-btn-circ recurring" title="Task ricorrenti" style={{ pointerEvents: "none" }}><span className="icon">🔁</span></button>
+                    </div>
                     <DroppableContainer id="archive-zone" className="action-btn-circ-wrapper" onClick={() => setShowArchiveModal(true)}>
                       <button className="action-btn-circ archive" title="Archivio" style={{ pointerEvents: "none" }}><span className="icon">📝 </span></button>
                     </DroppableContainer>
@@ -1011,16 +1295,38 @@ function App() {
                   <h2 className="backlog-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     Attività 📋
                   </h2>
-                  <button className="add-task-btn" onClick={() => setShowInput(true)}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                  <button className="add-task-btn" onClick={openRecurringModal} title="Task ricorrenti" aria-label="Task ricorrenti">
+                    <HeaderAddIcon size={24} className="header-vector-icon" />
                   </button>
                   <DroppableContainer id="trash-zone" className="trash-drop-zone" title="Trascina qui per eliminare" onClick={() => setShowTrashModal(true)}>
-                    <button className="action-btn-circ trash" title="Cestino">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                    <button className="action-btn-circ trash" title="Cestino" aria-label="Cestino">
+                      <span className="header-emoji-icon" aria-hidden="true">🗑️</span>
                     </button>
                   </DroppableContainer>
+                  <button
+                    type="button"
+                    className="search-task-btn"
+                    onClick={() => { setSearchQuery(""); setShowSearchModal(true); }}
+                    title="Cerca task"
+                    aria-label="Cerca task"
+                  >
+                    <SearchModalIcon size={25} className="header-vector-icon" />
+                  </button>
                 </div>
-                {overdueTasks.length > 0 && renderOverdueBadge("overdue-badge-desktop")}
+                <div className="backlog-header-right">
+                  {!isCurrentWeek && (
+                    <button
+                      type="button"
+                      className="today-week-btn"
+                      onClick={() => setWeekStart(new Date())}
+                      title="Torna alla settimana corrente"
+                      aria-label="Torna alla settimana corrente"
+                    >
+                      ↩ Oggi
+                    </button>
+                  )}
+                  {overdueTasks.length > 0 && renderOverdueBadge("overdue-badge-desktop")}
+                </div>
               </div>
               <div className="backlog-columns" onDoubleClick={(e) => { if (e.target.closest('.task-item, .inline-day-input-wrapper')) return; setShowInput(true); setNewTask(""); }}>
                 {[0, 1, 2].map((colIdx) => (
@@ -1049,11 +1355,21 @@ function App() {
         {showTrashModal && (
           <div className="trash-modal-overlay" onClick={() => { setShowTrashModal(false); setShowEmptyTrashConfirm(false); }}>
             <div className="trash-modal-content" onClick={(e) => e.stopPropagation()}>
-              <h2>Cestino 🗑️</h2>
+              <div className="overdue-modal-header">
+                <h2 className="modal-title-with-icon">
+                  <span aria-hidden="true">🗑️</span>
+                  <span>Cestino</span>
+                </h2>
+                <button type="button" className="overdue-close-btn" onClick={() => { setShowTrashModal(false); setShowEmptyTrashConfirm(false); }}>✕</button>
+              </div>
               <div className="trash-items-list">
-                {(tasks["Trash"] || []).map((t, idx) => (
-                  <div key={t.id || idx} className="trash-item"><span>{t.text || t.task}</span><button className="restore-btn" onClick={() => restoreTask(t.id)}>Ripristina</button></div>
-                ))}
+                {(tasks["Trash"] || []).length === 0 ? (
+                  <p className="overdue-empty-text">Il cestino è vuoto.</p>
+                ) : (
+                  (tasks["Trash"] || []).map((t, idx) => (
+                    <div key={t.id || idx} className="trash-item"><span>{t.text || t.task}</span><button className="restore-btn" onClick={() => restoreTask(t.id)}>Ripristina</button></div>
+                  ))
+                )}
               </div>
               {showEmptyTrashConfirm ? (
                 <div className="empty-trash-confirm">
@@ -1073,7 +1389,24 @@ function App() {
           <div className={`archive-modal-overlay ${(isDraggingFromBacklog && hasMoved) ? 'is-dragging' : ''}`} onClick={() => setShowArchiveModal(false)}>
             <div className="archive-modal-content" onClick={(e) => e.stopPropagation()}>
               <div className="archive-modal-header-row">
-                <h2>Attività 📋</h2>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <h2 className="modal-title-with-icon">
+                    <ClipboardModalIcon size={24} />
+                    <span>Attività</span>
+                  </h2>
+                  <button
+                    type="button"
+                    className="archive-recurring-btn"
+                    onClick={() => {
+                      setShowArchiveModal(false);
+                      openRecurringModal();
+                    }}
+                    title="Aggiungi task ricorrente"
+                    aria-label="Aggiungi task ricorrente"
+                  >
+                    <HeaderAddIcon size={23} className="header-vector-icon" />
+                  </button>
+                </div>
                 <button className="archive-close-btn" onClick={() => setShowArchiveModal(false)}>✕</button>
               </div>
               <div className="backlog-columns mobile-archive-columns" onDoubleClick={(e) => { if (e.target.closest('.task-item, .inline-day-input-wrapper')) return; setShowInput(true); setNewTask(""); }}>
@@ -1099,7 +1432,10 @@ function App() {
           <div className="trash-modal-overlay" onClick={() => setShowOverdueModal(false)}>
             <div className="trash-modal-content overdue-modal-content" onClick={(e) => e.stopPropagation()}>
               <div className="overdue-modal-header">
-                <h2>Arretrati ⚠️</h2>
+                <h2 className="modal-title-with-icon">
+                  <OverdueModalIcon size={25} />
+                  <span>Arretrati</span>
+                </h2>
                 <button type="button" className="overdue-close-btn" onClick={() => setShowOverdueModal(false)}>✕</button>
               </div>
               <div className="trash-items-list">
@@ -1141,15 +1477,248 @@ function App() {
                           title="Apri questa settimana"
                           aria-label="Apri questa settimana"
                         >
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                            <circle cx="12" cy="12" r="3" />
-                          </svg>
+                          <ViewEyeIcon size={15} />
                         </button>
                       </div>
                     </div>
                   ))
                 )}
+              </div>
+            </div>
+          </div>
+        )}
+        {showSearchModal && (
+          <div className="trash-modal-overlay" onClick={() => setShowSearchModal(false)}>
+            <div className="trash-modal-content search-modal-content" onClick={(e) => e.stopPropagation()}>
+              <div className="overdue-modal-header">
+                <h2 className="modal-title-with-icon">
+                  <SearchModalIcon size={24} />
+                  <span>Cerca task</span>
+                </h2>
+                <button type="button" className="overdue-close-btn" onClick={() => setShowSearchModal(false)}>✕</button>
+              </div>
+              <div className="search-input-row">
+                <input
+                  type="text"
+                  className="search-modal-input"
+                  placeholder="Scrivi testo, orario o giorno..."
+                  value={searchQuery}
+                  autoFocus
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setShowSearchModal(false);
+                  }}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="search-clear-btn"
+                    onClick={() => setSearchQuery("")}
+                    title="Pulisci ricerca"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+              <div className="trash-items-list">
+                {searchQuery.trim() === "" ? (
+                  <p className="overdue-empty-text">Cerca tra tutte le settimane, Attività e Cestino.</p>
+                ) : searchResults.length === 0 ? (
+                  <p className="overdue-empty-text">Nessun task trovato.</p>
+                ) : (
+                  searchResults.map((item, idx) => (
+                    <div key={item.task.id || `${item.day}-${idx}`} className={`search-result-item ${item.task.done ? "is-done" : ""}`}>
+                      <div className="overdue-item-info">
+                        <span className="search-result-day">
+                          {item.locationLabel}
+                          {item.task.time ? ` · ⏰ ${item.task.time}` : ""}
+                          {item.task.done ? " · ✓ Completato" : ""}
+                        </span>
+                        <span className="overdue-item-text">{item.task.text || item.task.task}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="overdue-action-btn go"
+                        onClick={() => {
+                          setShowSearchModal(false);
+                          if (item.date) {
+                            setWeekStart(item.date);
+                          } else if (item.day === "Backlog" && isMobile) {
+                            setShowArchiveModal(true);
+                          } else if (item.day === "Trash") {
+                            setShowTrashModal(true);
+                          }
+                        }}
+                        title="Vai al task"
+                        aria-label="Vai al task"
+                      >
+                        <ViewEyeIcon size={15} />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+        {showRecurringModal && (
+          <div className="trash-modal-overlay task-schedule-modal-overlay" onClick={() => setShowRecurringModal(false)}>
+            <div
+              className="trash-modal-content recurring-modal-content"
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => { if (e.key === "Escape") setShowRecurringModal(false); }}
+            >
+              <div className="task-schedule-header">
+                <div className="task-schedule-header-left">
+                  <div className="recurring-icon-badge task">
+                    <span aria-hidden="true">📋</span>
+                  </div>
+                  <div className="task-schedule-title-group">
+                    <h3>Task ricorrenti</h3>
+                  </div>
+                </div>
+                <button type="button" className="overdue-close-btn" onClick={() => setShowRecurringModal(false)}>✕</button>
+              </div>
+
+              <form className="recurring-form" onSubmit={handleCreateRecurring}>
+                <div className="task-schedule-section">
+                  <label className="task-schedule-label">Tipo</label>
+                  <div className="recurring-presets-grid">
+                    {RECURRING_PRESETS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className={`recurring-chip ${recPreset === p.id ? "active" : ""}`}
+                        onClick={() => handleSelectRecurringPreset(p)}
+                      >
+                        {p.id === "birthday" && <span className="recurring-chip-emoji" aria-hidden="true">🎂</span>}
+                        {p.id === "nameday" && <NamedayIcon size={16} />}
+                        {p.id === "task" && <span className="recurring-chip-emoji" aria-hidden="true">📋</span>}
+                        <span>{p.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="task-schedule-section">
+                  <label className="task-schedule-label">{recPreset === "task" ? "Task" : "Nome"}</label>
+                  <input
+                    ref={recInputRef}
+                    type="text"
+                    className="recurring-text-input"
+                    placeholder={RECURRING_PRESETS.find((p) => p.id === recPreset)?.placeholder || "Es. Marco..."}
+                    value={recText}
+                    autoFocus
+                    onChange={(e) => setRecText(e.target.value)}
+                  />
+                </div>
+
+                {recPreset === "task" && (
+                  <div className="task-schedule-section">
+                    <label className="task-schedule-label">Frequenza</label>
+                    <div className="recurring-cadence-grid">
+                      {RECURRING_CADENCE_OPTIONS.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className={`recurring-chip ${recCadence === c.id ? "active" : ""}`}
+                          onClick={() => setRecCadence(c.id)}
+                        >
+                          {c.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="recurring-row-two">
+                  <div className="task-schedule-section">
+                    <label className="task-schedule-label">
+                      <CalendarFieldIcon size={14} />
+                      <span>Data</span>
+                    </label>
+                    <input
+                      type="date"
+                      className="recurring-date-input"
+                      value={recStartDate}
+                      onChange={(e) => setRecStartDate(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="task-schedule-section">
+                    <label className="task-schedule-label">
+                      <ClockFieldIcon size={14} />
+                      <span>Ora</span>
+                    </label>
+                    <input
+                      type="time"
+                      className="recurring-date-input"
+                      value={recTime}
+                      onChange={(e) => setRecTime(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {recTime && (
+                  <div className="task-schedule-section">
+                    <label className="task-schedule-label">
+                      <BellFieldIcon size={14} />
+                      <span>Notifica</span>
+                    </label>
+                    <select
+                      className="recurring-select-input"
+                      value={recOffset}
+                      onChange={(e) => setRecOffset(parseInt(e.target.value, 10))}
+                    >
+                      {RECURRING_REMINDER_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {recError && <p className="recurring-error-text">{recError}</p>}
+
+                <button type="submit" className="recurring-submit-btn" disabled={recSaving}>
+                  {recSaving ? "Salvataggio..." : "+ Aggiungi"}
+                </button>
+              </form>
+
+              <div className="recurring-list-section">
+                <label className="task-schedule-label">Attive ({recurringRules.length})</label>
+                <div className="recurring-rules-list">
+                  {recurringRules.length === 0 ? (
+                    <p className="recurring-empty-text">Nessuna ricorrenza salvata.</p>
+                  ) : (
+                    recurringRules.map((rule) => {
+                      const dateParts = String(rule.start_date || "").split("-");
+                      const shortDate = dateParts.length === 3 ? `${dateParts[2]}/${dateParts[1]}` : rule.start_date;
+                      const cadenceLabel =
+                        rule.cadence === "yearly"
+                          ? `Ogni anno · ${shortDate}`
+                          : `${RECURRING_CADENCE_LABELS[rule.cadence] || rule.cadence} · dal ${shortDate}`;
+                      return (
+                        <div key={rule.id} className="recurring-rule-row">
+                          <div className="recurring-rule-info">
+                            <span className="recurring-rule-text">{rule.text}</span>
+                            <span className="recurring-rule-meta">
+                              {cadenceLabel}
+                              {rule.time ? ` · ⏰ ${rule.time}` : ""}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="overdue-action-btn delete"
+                            onClick={() => handleDeleteRecurring(rule.id)}
+                            title="Elimina ricorrenza"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             </div>
           </div>

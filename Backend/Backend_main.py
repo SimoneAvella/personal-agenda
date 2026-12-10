@@ -7,7 +7,8 @@ import os
 import hashlib
 import secrets
 import pyotp
-from datetime import datetime, timedelta
+import calendar
+from datetime import datetime, timedelta, date
 from sqlalchemy import create_engine, Column, String, Boolean, DateTime, Text, Integer
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
@@ -65,6 +66,7 @@ class TaskModel(Base):
     time = Column(String, nullable=True) # Orario promemoria
     reminder_offset = Column(Integer, default=60, nullable=True) # Minuti di anticipo
     order = Column(Integer, default=0, nullable=True) # Posizione nell'ordine
+    last_notified_key = Column(String, nullable=True) # Chiave ultimo promemoria inviato
 
 class SubscriptionModel(Base):
     __tablename__ = "subscriptions"
@@ -75,6 +77,17 @@ class SessionModel(Base):
     __tablename__ = "sessions"
     token = Column(String, primary_key=True)
     expiry = Column(DateTime)
+
+class RecurringRuleModel(Base):
+    __tablename__ = "recurring_rules"
+    id = Column(String, primary_key=True)
+    text = Column(String, nullable=False)
+    preset = Column(String, default="custom")
+    cadence = Column(String, default="monthly")
+    start_date = Column(String, nullable=False)
+    time = Column(String, nullable=True)
+    reminder_offset = Column(Integer, default=60, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 # --- DATABASE SETUP ---
 # Duplicate Base removed – keep the first Base declaration
@@ -113,10 +126,21 @@ if DATABASE_URL and "postgresql" in DATABASE_URL:
             conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS time VARCHAR;"))
             conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS reminder_offset INTEGER DEFAULT 60;"))
             conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS \"order\" INTEGER DEFAULT 0;"))
+            conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS last_notified_key VARCHAR;"))
             conn.commit()
             print("Database Online Riparato!")
         except Exception as e:
             print(f"Nota: {e}")
+elif DATABASE_URL and "sqlite" in DATABASE_URL:
+    from sqlalchemy import text
+    with engine.connect() as conn:
+        try:
+            cols = [row[1] for row in conn.execute(text("PRAGMA table_info(tasks);")).fetchall()]
+            if "last_notified_key" not in cols:
+                conn.execute(text("ALTER TABLE tasks ADD COLUMN last_notified_key VARCHAR;"))
+                conn.commit()
+        except Exception as e:
+            print(f"Nota SQLite: {e}")
 
 Base.metadata.create_all(bind=engine)
 
@@ -135,17 +159,94 @@ def sync_cache(db):
         subs = db.query(SubscriptionModel).all()
         
         data = {
-            "tasks": [{"id": t.id, "day": t.day, "text": t.text, "time": t.time, "reminder_offset": t.reminder_offset} for t in tasks],
+            "tasks": [{
+                "id": t.id,
+                "day": t.day,
+                "text": t.text,
+                "time": t.time,
+                "reminder_offset": t.reminder_offset,
+                "last_notified_key": t.last_notified_key,
+            } for t in tasks],
             "subscriptions": [{"endpoint": s.endpoint, "info": s.subscription_info} for s in subs]
         }
-        with open(CACHE_FILE, "w") as f:
+        tmp_path = f"{CACHE_FILE}.tmp"
+        with open(tmp_path, "w") as f:
             json.dump(data, f)
+        os.replace(tmp_path, CACHE_FILE)
     except Exception as e:
         print(f"Errore sync cache: {e}")
+
+WEEKDAYS_IT = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
+
+def format_day_it(d: date) -> str:
+    return f"{WEEKDAYS_IT[d.weekday()]} {d.day}/{d.strftime('%m')}"
+
+def rule_matches_date(rule: RecurringRuleModel, target_date: date) -> bool:
+    try:
+        start = date.fromisoformat(rule.start_date)
+    except Exception:
+        return False
+    if target_date < start:
+        return False
+
+    cadence = rule.cadence or "monthly"
+    if cadence == "daily":
+        return True
+    if cadence == "weekly":
+        return (target_date - start).days % 7 == 0
+    if cadence == "biweekly":
+        return (target_date - start).days % 14 == 0
+    if cadence == "monthly":
+        max_day = calendar.monthrange(target_date.year, target_date.month)[1]
+        return target_date.day == min(start.day, max_day)
+    if cadence == "yearly":
+        max_day = calendar.monthrange(target_date.year, target_date.month)[1]
+        expected_day = min(start.day, max_day) if (start.month == 2 and target_date.month == 2) else start.day
+        return target_date.month == start.month and target_date.day == expected_day
+    return False
+
+def materialize_recurring_tasks(db, horizon_days: int = 45):
+    try:
+        rules = db.query(RecurringRuleModel).all()
+        if not rules:
+            return
+        now_date = datetime.now(ZoneInfo("Europe/Rome")).date()
+        existing_ids = {row[0] for row in db.query(TaskModel.id).all()}
+        added = False
+
+        for rule in rules:
+            for offset_days in range(0, horizon_days + 1):
+                occ_date = now_date + timedelta(days=offset_days)
+                if not rule_matches_date(rule, occ_date):
+                    continue
+                occ_id = f"rec-{rule.id}-{occ_date.isoformat()}"
+                if occ_id in existing_ids:
+                    continue
+                day_str = format_day_it(occ_date)
+                new_task = TaskModel(
+                    id=occ_id,
+                    day=day_str,
+                    text=rule.text,
+                    done=False,
+                    col="0",
+                    time=rule.time or None,
+                    reminder_offset=rule.reminder_offset if rule.reminder_offset is not None else 60,
+                    order=0,
+                )
+                db.add(new_task)
+                existing_ids.add(occ_id)
+                added = True
+
+        if added:
+            db.commit()
+            sync_cache(db)
+    except Exception as e:
+        print(f"Errore materialize_recurring_tasks: {e}")
 
 try:
     with engine.connect() as conn:
         db = SessionLocal()
+        materialize_recurring_tasks(db)
         sync_cache(db)
         db.close()
 except:
@@ -155,11 +256,21 @@ except:
 
 # --- PROMEMORIA IN BACKGROUND ---
 notified_tasks = set()
+last_materialized_date = None
 
 def reminder_worker():
+    global last_materialized_date
     while True:
         try:
             now = datetime.now(ZoneInfo("Europe/Rome"))
+
+            if last_materialized_date != now.date():
+                db_mat = SessionLocal()
+                try:
+                    materialize_recurring_tasks(db_mat)
+                    last_materialized_date = now.date()
+                finally:
+                    db_mat.close()
 
             if now.hour < 7:
                 time.sleep(60)
@@ -179,6 +290,8 @@ def reminder_worker():
                 
                 # Finestra di 60 minuti
                 window_start = now - timedelta(hours=1)
+                notified_updates = []
+                dead_endpoints = []
                 
                 for t in tasks:
                     offset = t.get("reminder_offset") if t.get("reminder_offset") is not None else 60
@@ -191,9 +304,9 @@ def reminder_worker():
 
                     # Se la notifica cade nell'ultima ora
                     if window_start <= trigger_dt <= now:
-                        # Crea una chiave univoca per non notificare due volte lo stesso task
-                        notif_key = f"{t.get('id')}_{trigger_dt.strftime('%H:%M')}"
-                        if notif_key not in notified_tasks:
+                        # Chiave univoca con data per evitare duplicati anche dopo riavvii
+                        notif_key = f"{t.get('id')}_{now.strftime('%Y-%m-%d')}_{trigger_dt.strftime('%H:%M')}"
+                        if notif_key not in notified_tasks and t.get("last_notified_key") != notif_key:
                             for sub in subscriptions:
                                 try:
                                     webpush(
@@ -206,9 +319,32 @@ def reminder_worker():
                                         vapid_private_key=VAPID_PRIVATE_KEY,
                                         vapid_claims=VAPID_CLAIMS
                                     )
-                                except Exception:
-                                    pass
+                                except WebPushException as ex:
+                                    status_code = ex.response.status_code if ex.response is not None else None
+                                    if status_code in (404, 410) and sub.get("endpoint"):
+                                        dead_endpoints.append(sub["endpoint"])
+                                    else:
+                                        print(f"ERRORE WEBPUSH: {ex}")
+                                except Exception as ex:
+                                    print(f"ERRORE INVIO PUSH: {ex}")
                             notified_tasks.add(notif_key)
+                            notified_updates.append((t.get("id"), notif_key))
+
+                if notified_updates or dead_endpoints:
+                    db = SessionLocal()
+                    try:
+                        for tid, nkey in notified_updates:
+                            task_row = db.query(TaskModel).filter(TaskModel.id == tid).first()
+                            if task_row:
+                                task_row.last_notified_key = nkey
+                        for ep in set(dead_endpoints):
+                            sub_row = db.query(SubscriptionModel).filter(SubscriptionModel.endpoint == ep).first()
+                            if sub_row:
+                                db.delete(sub_row)
+                        db.commit()
+                        sync_cache(db)
+                    finally:
+                        db.close()
                 
                 # Pulizia set a mezzanotte
                 if now.hour == 0 and now.minute < 5:
@@ -374,6 +510,7 @@ async def get_vapid_key():
 # --- ENDPOINTS TASK AGGIORNATI ---
 @app.get("/tasks")
 def get_tasks(db: SessionLocal = Depends(get_db), auth: bool = Depends(check_auth)):
+    materialize_recurring_tasks(db)
     all_tasks = db.query(TaskModel).all()
     result = {}
     for t in all_tasks:
@@ -460,6 +597,8 @@ async def update_task_atomic(task_id: str, changes: dict = Body(...), db: Sessio
     for key, value in changes.items():
         if hasattr(task, key):
             setattr(task, key, value)
+    if any(k in changes for k in ("time", "reminder_offset", "day")):
+        task.last_notified_key = None
             
     db.commit()
     sync_cache(db)
@@ -481,6 +620,7 @@ async def delete_task_atomic(task_id: str, db: SessionLocal = Depends(get_db), a
     if task:
         db.delete(task)
         db.commit()
+        sync_cache(db)
         await broadcast_task_change("task_deleted", {"id": task_id, "day": task.day})
     return {"status": "ok"}
 
@@ -492,7 +632,9 @@ async def move_task(payload: dict = Body(...), db: SessionLocal = Depends(get_db
     task = db.query(TaskModel).filter(TaskModel.id == str(task_id)).first()
     if task:
         task.day = to_date
+        task.last_notified_key = None
         db.commit()
+        sync_cache(db)
         await broadcast_task_change("task_updated", {
             "id": task.id,
             "day": task.day,
@@ -528,7 +670,7 @@ else:
     def fallback():
         return {"error": f"Frontend non trovato in {DIST_DIR}."}
 @app.get("/debug-cache")
-def get_debug_cache():
+def get_debug_cache(auth: bool = Depends(check_auth)):
     import os, json
     from datetime import datetime
     from zoneinfo import ZoneInfo
@@ -549,6 +691,83 @@ async def update_order(data: dict = Body(...), db: SessionLocal = Depends(get_db
             task = db.query(TaskModel).filter(TaskModel.id == task_id).first()
             if task:
                 task.order = i
+    db.commit()
+    sync_cache(db)
+    return {"status": "ok"}
+
+# --- ENDPOINTS RICORRENZE ---
+def serialize_recurring_rule(r: RecurringRuleModel):
+    return {
+        "id": r.id,
+        "text": r.text,
+        "preset": r.preset,
+        "cadence": r.cadence,
+        "start_date": r.start_date,
+        "time": r.time,
+        "reminder_offset": r.reminder_offset if r.reminder_offset is not None else 60,
+    }
+
+@app.get("/recurring")
+def get_recurring_rules(db: SessionLocal = Depends(get_db), auth: bool = Depends(check_auth)):
+    rules = db.query(RecurringRuleModel).order_by(RecurringRuleModel.created_at.desc()).all()
+    return [serialize_recurring_rule(r) for r in rules]
+
+@app.post("/recurring")
+def create_recurring_rule(payload: dict = Body(...), db: SessionLocal = Depends(get_db), auth: bool = Depends(check_auth)):
+    raw_text = str(payload.get("text", "")).strip()
+    if not raw_text:
+        raise HTTPException(status_code=400, detail="Testo obbligatorio")
+
+    cadence = payload.get("cadence", "monthly")
+    if cadence not in ("daily", "weekly", "biweekly", "monthly", "yearly"):
+        raise HTTPException(status_code=400, detail="Cadenza non valida")
+
+    start_date_str = str(payload.get("start_date", "")).strip()
+    try:
+        date.fromisoformat(start_date_str)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Data non valida")
+
+    time_val = payload.get("time") or None
+    offset_val = payload.get("reminder_offset", 60)
+    if offset_val is None:
+        offset_val = 60
+
+    rule = RecurringRuleModel(
+        id=secrets.token_hex(6),
+        text=raw_text,
+        preset=str(payload.get("preset", "custom")),
+        cadence=cadence,
+        start_date=start_date_str,
+        time=time_val,
+        reminder_offset=int(offset_val),
+    )
+    db.add(rule)
+    db.commit()
+    materialize_recurring_tasks(db)
+    return {"status": "ok", "rule": serialize_recurring_rule(rule)}
+
+@app.delete("/recurring/{rule_id}")
+def delete_recurring_rule(rule_id: str, db: SessionLocal = Depends(get_db), auth: bool = Depends(check_auth)):
+    rule = db.query(RecurringRuleModel).filter(RecurringRuleModel.id == rule_id).first()
+    if not rule:
+        raise HTTPException(status_code=404, detail="Ricorrenza non trovata")
+
+    now_date = datetime.now(ZoneInfo("Europe/Rome")).date()
+    linked_tasks = db.query(TaskModel).filter(
+        TaskModel.id.like(f"rec-{rule_id}-%"),
+        TaskModel.done == False,
+    ).all()
+    for t in linked_tasks:
+        date_part = t.id.replace(f"rec-{rule_id}-", "", 1)
+        try:
+            occ_date = date.fromisoformat(date_part)
+            if occ_date >= now_date:
+                db.delete(t)
+        except Exception:
+            pass
+
+    db.delete(rule)
     db.commit()
     sync_cache(db)
     return {"status": "ok"}
