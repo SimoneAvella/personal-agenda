@@ -84,20 +84,26 @@ function App() {
 
   const subscribeToPush = async () => {
     try {
-      if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
         setPushStatus('unsupported');
         return;
       }
-      const registration = await navigator.serviceWorker.register('/sw.js');
-      const permission = await Notification.requestPermission();
+      await navigator.serviceWorker.register('/sw.js');
+      const registration = await navigator.serviceWorker.ready;
+      const permission = Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
       setPushStatus(permission);
       if (permission === 'granted') {
-        const response = await fetch(`${API_BASE_URL}/vapid-public-key`);
-        const { publicKey } = await response.json();
-        const subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: publicKey
-        });
+        let subscription = await registration.pushManager.getSubscription();
+        if (!subscription) {
+          const response = await fetch(`${API_BASE_URL}/vapid-public-key`);
+          const { publicKey } = await response.json();
+          subscription = await registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: publicKey
+          });
+        }
         await fetch(`${API_BASE_URL}/subscribe`, {
           method: 'POST',
           body: JSON.stringify(subscription),
