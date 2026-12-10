@@ -1149,7 +1149,9 @@ function App() {
     <div className={`app-container ${draggingEdge ? `edge-active-${draggingEdge}` : ""}`} >
       {isMobile && (
         <div className="mobile-top-nav">
-          <div className="mobile-top-left">
+          <div className="mobile-top-left" />
+          <span className="mobile-title">Calendario 🗓️</span>
+          <div className="mobile-top-right">
             {!isCurrentWeek && (
               <button
                 type="button"
@@ -1161,9 +1163,6 @@ function App() {
                 ↩ Oggi
               </button>
             )}
-          </div>
-          <span className="mobile-title">Calendario 🗓️</span>
-          <div className="mobile-top-right">
             {overdueTasks.length > 0 && renderOverdueBadge("overdue-badge-mobile")}
           </div>
         </div>
