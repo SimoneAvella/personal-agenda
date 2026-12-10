@@ -1,11 +1,11 @@
 // BUILD_TEST_12345
 import './App.css';
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 
 // Feature flag: enable drag‑to‑edge week switching on mobile devices
 const ENABLE_WEEK_EDGE_DRAG = true; // set to false to disable
 import { createPortal } from "react-dom";
-import { getWeekDates, getTodayString } from "./utils/dates";
+import { getWeekDates, getTodayString, getWeekStartMonday, parseDayKeyToDate } from "./utils/dates";
 import TaskItem from "./TaskItem";
 import { getTasks, moveTaskAPI, checkAuth, logout, API_BASE_URL, initSocket, addTask as apiAddTask, patchTask as apiPatchTask, deleteTask as apiDeleteTask, updateOrder as apiUpdateOrder, hasPendingWrites, waitForPendingWrites, getWriteGeneration } from "./api";
 import { snapCenterToCursor } from "@dnd-kit/modifiers";
@@ -42,6 +42,7 @@ function App() {
   const [newTask, setNewTask] = useState("");
   const [showTrashModal, setShowTrashModal] = useState(false);
   const [showEmptyTrashConfirm, setShowEmptyTrashConfirm] = useState(false);
+  const [showOverdueModal, setShowOverdueModal] = useState(false);
   const [activeTask, setActiveTask] = useState(null);
   const [showArchiveModal, setShowArchiveModal] = useState(false);
   const [movingTaskId, setMovingTaskId] = useState(null);
@@ -158,6 +159,27 @@ function App() {
   }, [weekStart, isAuthenticated]);
 
   const isCalendarDay = (dayKey) => Boolean(dayKey && dayKey !== "Backlog" && dayKey !== "Trash");
+
+  const overdueTasks = useMemo(() => {
+    const today = new Date();
+    const realMonday = getWeekStartMonday(today);
+    const items = [];
+
+    Object.entries(tasks).forEach(([dayKey, list]) => {
+      if (!isCalendarDay(dayKey) || !Array.isArray(list)) return;
+      const taskDate = parseDayKeyToDate(dayKey, today);
+      if (!taskDate || taskDate >= realMonday) return;
+
+      list.forEach((task) => {
+        if (!task.done) {
+          items.push({ day: dayKey, date: taskDate, task });
+        }
+      });
+    });
+
+    items.sort((a, b) => b.date.getTime() - a.date.getTime());
+    return items;
+  }, [tasks]);
 
   const sortGroupByTime = (items) => {
     const timed = items.filter(t => t.time);
@@ -855,11 +877,38 @@ function App() {
     return rectCollisions;
   };
 
+  const renderOverdueBadge = (variantClass) => (
+    <button
+      type="button"
+      className={`overdue-badge ${variantClass}`}
+      onClick={() => setShowOverdueModal(true)}
+      title={`${overdueTasks.length} task non completati dalle settimane precedenti`}
+      aria-label={`${overdueTasks.length} task arretrati`}
+    >
+      <svg className="overdue-triangle-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M10.29 4.2 2.1 18.2a1.8 1.8 0 0 0 1.56 2.7h16.68a1.8 1.8 0 0 0 1.56-2.7L13.71 4.2a1.8 1.8 0 0 0-3.42 0z"
+          fill="#ffffff"
+          stroke="#dc2626"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+        <line x1="12" y1="9.6" x2="12" y2="14" stroke="#0f172a" strokeWidth="2.2" strokeLinecap="round" />
+        <circle cx="12" cy="17.1" r="1.15" fill="#0f172a" />
+      </svg>
+      <span className="overdue-count">{overdueTasks.length}</span>
+    </button>
+  );
+
   return (
     <div className={`app-container ${draggingEdge ? `edge-active-${draggingEdge}` : ""}`} >
       {isMobile && (
         <div className="mobile-top-nav">
+          <span className="mobile-top-spacer" aria-hidden="true" />
           <span className="mobile-title">Calendario 🗓️</span>
+          <div className="mobile-top-right">
+            {overdueTasks.length > 0 && renderOverdueBadge("overdue-badge-mobile")}
+          </div>
         </div>
       )}
       <DndContext 
@@ -965,6 +1014,7 @@ function App() {
                     </button>
                   </DroppableContainer>
                 </div>
+                {overdueTasks.length > 0 && renderOverdueBadge("overdue-badge-desktop")}
               </div>
               <div className="backlog-columns" onDoubleClick={(e) => { if (e.target.closest('.task-item, .inline-day-input-wrapper')) return; setShowInput(true); setNewTask(""); }}>
                 {[0, 1, 2].map((colIdx) => (
@@ -1035,6 +1085,65 @@ function App() {
                     </SortableContext>
                   </DroppableContainer>
                 ))}
+              </div>
+            </div>
+          </div>
+        )}
+        {showOverdueModal && (
+          <div className="trash-modal-overlay" onClick={() => setShowOverdueModal(false)}>
+            <div className="trash-modal-content overdue-modal-content" onClick={(e) => e.stopPropagation()}>
+              <div className="overdue-modal-header">
+                <h2>Arretrati ⚠️</h2>
+                <button type="button" className="overdue-close-btn" onClick={() => setShowOverdueModal(false)}>✕</button>
+              </div>
+              <div className="trash-items-list">
+                {overdueTasks.length === 0 ? (
+                  <p className="overdue-empty-text">Nessun task arretrato! 🎉</p>
+                ) : (
+                  overdueTasks.map((item, idx) => (
+                    <div key={item.task.id || `${item.day}-${idx}`} className="overdue-item">
+                      <div className="overdue-item-info">
+                        <span className="overdue-item-day">
+                          {item.day}{item.task.time ? ` · ⏰ ${item.task.time}` : ""}
+                        </span>
+                        <span className="overdue-item-text">{item.task.text || item.task.task}</span>
+                      </div>
+                      <div className="overdue-item-actions">
+                        <button
+                          type="button"
+                          className="overdue-action-btn done"
+                          onClick={() => toggleTaskDone(item.day, item.task.id, item.task.text || item.task.task)}
+                          title="Segna come completato"
+                        >
+                          ✓
+                        </button>
+                        <button
+                          type="button"
+                          className="overdue-action-btn delete"
+                          onClick={() => deleteTask(item.day, item.task.id, item.task.text || item.task.task)}
+                          title="Elimina nel cestino"
+                        >
+                          ✕
+                        </button>
+                        <button
+                          type="button"
+                          className="overdue-action-btn go"
+                          onClick={() => {
+                            setWeekStart(item.date);
+                            setShowOverdueModal(false);
+                          }}
+                          title="Apri questa settimana"
+                          aria-label="Apri questa settimana"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                            <circle cx="12" cy="12" r="3" />
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           </div>
