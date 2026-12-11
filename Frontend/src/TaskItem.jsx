@@ -5,6 +5,7 @@ import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { parseTime, stripTime } from "./utils/dates";
 import { ScheduleModalIcon, ClockFieldIcon, BellFieldIcon } from "./ModalIcons";
+import ClockTimePicker from "./ClockTimePicker";
 
 const REMINDER_OPTIONS = [
   { value: 0,   label: '🔔 Al momento esatto',  short: '🔔0m' },
@@ -340,24 +341,11 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
                 <ClockFieldIcon size={14} />
                 <span>Orario</span>
               </label>
-              <div className="task-schedule-time-row">
-                <input
-                  type="time"
-                  className="task-schedule-time-input"
-                  value={draftTime}
-                  onChange={(e) => setDraftTime(e.target.value)}
-                />
-                {draftTime && (
-                  <button
-                    type="button"
-                    className="task-schedule-clear-btn"
-                    onClick={() => setDraftTime("")}
-                    title="Rimuovi orario"
-                  >
-                    ✕ Rimuovi
-                  </button>
-                )}
-              </div>
+              <ClockTimePicker
+                value={draftTime}
+                onChange={setDraftTime}
+                onClear={() => setDraftTime("")}
+              />
             </div>
 
             <div className="task-schedule-section">
