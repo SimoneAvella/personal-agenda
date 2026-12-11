@@ -602,6 +602,13 @@
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+textarea.task-text-content {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .task-item:hover {
@@ -1721,6 +1728,24 @@
   pointer-events: none !important;
 }
 
+.task-item.task-item-dragging-visual {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  font-family: 'Outfit', sans-serif;
+  pointer-events: none;
+  cursor: grabbing;
+  opacity: 0.96;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22), 0 4px 10px rgba(15, 23, 42, 0.12);
+  border-top-color: #3b82f6;
+  border-right-color: #3b82f6;
+  border-bottom-color: #3b82f6;
+}
+
+.task-item.task-item-dragging-visual:not(.task-has-time) {
+  border-left-color: #3b82f6;
+}
+
 .input-with-feedback {
   width: 100%;
   margin-bottom: 10px;
@@ -2264,27 +2289,33 @@
 
 .task-schedule-trigger-btn {
   width: fit-content;
-  max-width: calc(100% - 6px);
+  max-width: calc(100% - 4px);
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 2.5px;
+  gap: 3px;
   margin-top: 3px;
-  margin-left: 6px;
-  padding: 2px 4px;
+  margin-left: 4px;
+  padding: 3px 6px;
   border-radius: 5px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: #334155;
   font-family: inherit;
-  font-size: 9px;
+  font-size: 10.5px;
   font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
   box-sizing: border-box;
   overflow: hidden;
   transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.task-schedule-trigger-btn.is-placeholder {
+  font-size: 9.5px;
+  padding: 2.5px 5px;
+  gap: 2.5px;
 }
 
 .task-schedule-trigger-btn:hover {
@@ -2542,15 +2573,20 @@
     border-left-width: 3px;
   }
   .task-schedule-trigger-btn {
-    max-width: calc(100% - 4px);
-    margin-left: 4px;
+    max-width: calc(100% - 2px);
+    margin-left: 2px;
     align-self: flex-start;
-    font-size: 7.2px;
-    padding: 1px 2.5px;
+    font-size: 7.8px;
+    padding: 2px 3px;
     gap: 1.5px;
     margin-top: 2px;
     border-radius: 4px;
     line-height: 1.15;
+  }
+  .task-schedule-trigger-btn.is-placeholder {
+    font-size: 7.2px;
+    padding: 1.5px 2.5px;
+    gap: 1.5px;
   }
   .task-schedule-modal-content {
     padding: 18px 15px;

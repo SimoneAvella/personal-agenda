@@ -15,6 +15,59 @@ const REMINDER_OPTIONS = [
   { value: 120, label: '🔔 2 ore prima',         short: '🔔-2h' },
 ];
 
+function TaskScheduleBadge({ activeTime, activeOption, taskDone, onClick }) {
+  const interactive = Boolean(onClick);
+  const Tag = interactive ? "button" : "div";
+  return (
+    <Tag
+      type={interactive ? "button" : undefined}
+      className={`task-schedule-trigger-btn${activeTime ? "" : " is-placeholder"}`}
+      style={taskDone ? { cursor: "default" } : undefined}
+      onClick={onClick}
+      onDoubleClick={interactive ? (e) => e.stopPropagation() : undefined}
+      onPointerDown={interactive ? (e) => e.stopPropagation() : undefined}
+      onTouchStart={interactive ? (e) => e.stopPropagation() : undefined}
+      onTouchEnd={interactive ? (e) => e.stopPropagation() : undefined}
+      title={interactive ? "Imposta orario e notifica" : undefined}
+    >
+      <span>⏰</span>
+      <span className="task-schedule-trigger-label">
+        {activeTime ? `${activeTime}\u00A0${activeOption.short}` : "Orario e notifica"}
+      </span>
+    </Tag>
+  );
+}
+
+export function TaskDragPreview({ task }) {
+  const displayText = task.text || task.task || "";
+  const currentOffset = task.reminder_offset !== undefined ? task.reminder_offset : 60;
+  const currentOption = REMINDER_OPTIONS.find(o => o.value === currentOffset) || REMINDER_OPTIONS[4];
+  const activeTime = task.time || "";
+
+  return (
+    <div
+      className={`task-item task-item-dragging-visual ${task.done ? "task-done" : ""} ${activeTime ? "task-has-time" : ""}`}
+      style={task.dragWidth ? { width: `${task.dragWidth}px` } : undefined}
+    >
+      <div className="task-main-row">
+        <input
+          type="checkbox"
+          checked={!!task.done}
+          readOnly
+          tabIndex={-1}
+          style={{ margin: 0, flexShrink: 0 }}
+        />
+        <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, boxSizing: "border-box" }}>
+          <span className="task-text-content">{displayText}</span>
+        </div>
+      </div>
+      {activeTime && (
+        <TaskScheduleBadge activeTime={activeTime} activeOption={currentOption} taskDone={task.done} />
+      )}
+    </div>
+  );
+}
+
 export default function TaskItem({ task, toggleDone, editTaskText, updateTask }) {
   const { 
     attributes, 
@@ -229,10 +282,10 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
         </div>
 
         {(isEditing || task.time) && (
-          <button
-            type="button"
-            className="task-schedule-trigger-btn"
-            style={task.done ? { cursor: "default" } : undefined}
+          <TaskScheduleBadge
+            activeTime={activeTime}
+            activeOption={activeOption}
+            taskDone={task.done}
             onClick={(e) => {
               e.stopPropagation();
               if (task.done) return;
@@ -240,17 +293,7 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
               setDraftOffset(isEditing ? editOffset : currentOffset);
               setShowScheduleModal(true);
             }}
-            onDoubleClick={(e) => e.stopPropagation()}
-            onPointerDown={(e) => e.stopPropagation()}
-            onTouchStart={(e) => e.stopPropagation()}
-            onTouchEnd={(e) => e.stopPropagation()}
-            title="Imposta orario e notifica"
-          >
-            <span>⏰</span>
-            <span className="task-schedule-trigger-label">
-              {activeTime ? `${activeTime}\u00A0${activeOption.short}` : "Orario e notifica"}
-            </span>
-          </button>
+          />
         )}
       </div>
 

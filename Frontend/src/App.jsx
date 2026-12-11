@@ -6,7 +6,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 const ENABLE_WEEK_EDGE_DRAG = true; // set to false to disable
 import { createPortal } from "react-dom";
 import { getWeekDates, getTodayString, getWeekStartMonday, parseDayKeyToDate } from "./utils/dates";
-import TaskItem from "./TaskItem";
+import TaskItem, { TaskDragPreview } from "./TaskItem";
 import { getTasks, moveTaskAPI, checkAuth, logout, API_BASE_URL, initSocket, addTask as apiAddTask, patchTask as apiPatchTask, deleteTask as apiDeleteTask, updateOrder as apiUpdateOrder, getRecurringRules, createRecurringRule, deleteRecurringRule, hasPendingWrites, waitForPendingWrites, getWriteGeneration } from "./api";
 import { snapCenterToCursor } from "@dnd-kit/modifiers";
 import {
@@ -873,7 +873,8 @@ function App() {
       }
     });
     if (foundTask) {
-      const nextActiveTask = { ...foundTask, currentDay: foundDay };
+      const dragWidth = event.active?.rect?.current?.initial?.width || null;
+      const nextActiveTask = { ...foundTask, currentDay: foundDay, dragWidth };
       activeTaskRef.current = nextActiveTask;
       setActiveTask(nextActiveTask);
       setIsDraggingFromBacklog(foundDay === "Backlog");
@@ -1350,9 +1351,7 @@ function App() {
           )}
         </div>
         <DragOverlay dropAnimation={null} zIndex={9999}>
-          {activeTask ? (
-            <div className="task-item-dragging-visual"><span>{activeTask.text || activeTask.task}</span></div>
-          ) : null}
+          {activeTask ? <TaskDragPreview task={activeTask} /> : null}
         </DragOverlay>
         {showTrashModal && (
           <div className="trash-modal-overlay" onClick={() => { setShowTrashModal(false); setShowEmptyTrashConfirm(false); }}>
