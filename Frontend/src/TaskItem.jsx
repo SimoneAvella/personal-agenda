@@ -79,7 +79,8 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
     cursor: isEditing ? "text" : "grab",
     position: "relative",
     display: "flex",
-    alignItems: "center",
+    flexDirection: "column",
+    alignItems: "stretch",
     wordBreak: "break-word",
     transform: CSS.Translate.toString(transform),
     transition,
@@ -170,58 +171,62 @@ export default function TaskItem({ task, toggleDone, editTaskText, updateTask })
       }}
       onTouchEnd={handleTouchEnd}
     >
-      <input 
-        type="checkbox" 
-        checked={task.done} 
-        onChange={toggleDone}
-        onPointerDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-        onTouchEnd={(e) => e.stopPropagation()}
-        style={{ margin: 0, cursor: "pointer", flexShrink: 0 }} 
-      />
-      
-      <div ref={wrapperRef} style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, boxSizing: "border-box", gap: "2px" }}>
-        {isEditing ? (
-          <textarea
-            ref={inputRef}
-            className="task-text-content"
-            rows={1}
-            spellCheck={false}
-            style={{ 
-              display: "block",
-              width: "100%",
-              border: "none", 
-              padding: "0", 
-              resize: "none", 
-              overflow: "hidden", 
-              outline: "none", 
-              fontFamily: "inherit", 
-              background: "transparent"
-            }}
-            value={editText}
-            onChange={(e) => {
-              setEditText(e.target.value);
-              adjustTextareaHeight(e.target);
-            }}
+      <div ref={wrapperRef} style={{ display: "flex", flexDirection: "column", width: "100%", minWidth: 0, boxSizing: "border-box", gap: "2px" }}>
+        <div className="task-main-row">
+          <input 
+            type="checkbox" 
+            checked={task.done} 
+            onChange={toggleDone}
             onPointerDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                handleSave();
-              }
-              if (e.key === "Escape") {
-                setEditText(displayText);
-                setIsEditing(false);
-              }
-            }}
+            onTouchEnd={(e) => e.stopPropagation()}
+            style={{ margin: 0, cursor: "pointer", flexShrink: 0 }} 
           />
-        ) : (
-          <span className="task-text-content">
-            {displayText}
-          </span>
-        )}
+          
+          <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, boxSizing: "border-box" }}>
+            {isEditing ? (
+              <textarea
+                ref={inputRef}
+                className="task-text-content"
+                rows={1}
+                spellCheck={false}
+                style={{ 
+                  display: "block",
+                  width: "100%",
+                  border: "none", 
+                  padding: "0", 
+                  resize: "none", 
+                  overflow: "hidden", 
+                  outline: "none", 
+                  fontFamily: "inherit", 
+                  background: "transparent"
+                }}
+                value={editText}
+                onChange={(e) => {
+                  setEditText(e.target.value);
+                  adjustTextareaHeight(e.target);
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSave();
+                  }
+                  if (e.key === "Escape") {
+                    setEditText(displayText);
+                    setIsEditing(false);
+                  }
+                }}
+              />
+            ) : (
+              <span className="task-text-content">
+                {displayText}
+              </span>
+            )}
+          </div>
+        </div>
 
         {(isEditing || task.time) && (
           <button

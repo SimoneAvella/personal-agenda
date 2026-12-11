@@ -347,9 +347,10 @@ function App() {
   const sortTasksList = (list, dayKey = null) => {
     if (!list) return [];
     if (isCalendarDay(dayKey)) {
-      const pending = list.filter(t => !t.done);
-      const completed = list.filter(t => t.done);
-      return [...sortGroupByTime(pending), ...sortGroupByTime(completed)];
+      const timed = list.filter(t => t.time);
+      const untimedPending = list.filter(t => !t.time && !t.done);
+      const untimedCompleted = list.filter(t => !t.time && t.done);
+      return [...sortGroupByTime(timed), ...untimedPending, ...untimedCompleted];
     }
     return sortGroupByTime(list);
   };
